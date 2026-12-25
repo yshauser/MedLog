@@ -7,6 +7,8 @@ export interface LogEntry {
   selectedMedicine: string;
   actualDosage: string;
   familyId?: string;
+  kidId?: string;
+  medicineId?: string;
   performedBy?: string;
   performedByRole?: 'babysitter';
 }
@@ -31,6 +33,7 @@ export interface DailyTakes {
 export interface TaskEntry {
   id: string;
   familyId: string;
+  kidId?: string;
   taskUser: string;
   taskLabel: string;
   taskStartDate: string;
@@ -257,6 +260,8 @@ export interface BabysitterAssignment {
   allowedTaskIds: string[];
   assignedAt: string;
   expiresAt?: string;
+  expiresAtMs?: number;
+  privateMedicines?: Medicine[];
   status: 'active' | 'expired' | 'revoked';
   revokedAt?: string;
 }

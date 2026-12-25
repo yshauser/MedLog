@@ -81,6 +81,9 @@ export const calculateAge = (birthDate: string): number => {
     }
   }
   const birth = new Date(updatedYear, month - 1, day);
+  const totalMonths = (today.getFullYear() - birth.getFullYear()) * 12 + today.getMonth() - birth.getMonth()
+    - (today.getDate() < birth.getDate() ? 1 : 0);
+  if (totalMonths < 24) return totalMonths / 12;
   let age = today.getFullYear() - birth.getFullYear();
   const monthDiff = today.getMonth() - birth.getMonth();
   if (monthDiff < 0 || (monthDiff === 0 && today.getDate() < birth.getDate())) {
@@ -88,26 +91,28 @@ export const calculateAge = (birthDate: string): number => {
   }
   const monthsAfterBirthday = (today.getMonth() - birth.getMonth() + 12) % 12;
   let roundedAge = age;
-  if (age >= 2) {
-    if (monthsAfterBirthday >= 9) {
-      roundedAge = age + 1;
-    } else if (monthsAfterBirthday == 0){
-      if (day > today.getDate()){
-        roundedAge = age+1;
-      }
-      else {
-        roundedAge = age;
-      }
-    } else if (monthsAfterBirthday <= 3) {
-      roundedAge = age;
-    } else {
-      roundedAge = age + 0.5;
+  if (monthsAfterBirthday >= 9) {
+    roundedAge = age + 1;
+  } else if (monthsAfterBirthday == 0){
+    if (day > today.getDate()){
+      roundedAge = age+1;
     }
-  } else if (age < 2) {
-    roundedAge = monthsAfterBirthday;
+    else {
+      roundedAge = age;
+    }
+  } else if (monthsAfterBirthday <= 3) {
+    roundedAge = age;
+  } else {
+    roundedAge = age + 0.5;
   }
   // console.log ('calculateAge', {birthDate,sanitizedBirthDate, age, roundedAge, monthsAfterBirthday})
   return roundedAge;
+};
+
+export const formatAge = (age: number): string => {
+  if (age >= 2) return String(age);
+  const months = Math.round(age * 12);
+  return months === 1 ? 'חודש' : `${months} חודשים`;
 };
 
 export const updateDateYearTo4digits = (date: string):string =>{

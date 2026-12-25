@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { submitRegistration, checkUsernameAvailable } from '../services/registrationService';
+import { submitRegistration } from '../services/registrationService';
 
 const PublicRegistration = () => {
   const navigate = useNavigate();
@@ -14,7 +14,7 @@ const PublicRegistration = () => {
   const [submitting, setSubmitting] = useState(false);
   const [submitted, setSubmitted] = useState(false);
 
-  const validateForm = async (): Promise<boolean> => {
+  const validateForm = (): boolean => {
     const newErrors: Record<string, string> = {};
 
     if (!formData.username.trim()) {
@@ -23,11 +23,6 @@ const PublicRegistration = () => {
       newErrors.username = 'שם משתמש חייב להיות בין 2-20 תווים';
     } else if (!/^[a-zA-Z0-9_]+$/.test(formData.username)) {
       newErrors.username = 'שם משתמש יכול להכיל רק אותיות באנגלית, מספרים וקו תחתון';
-    } else {
-      const available = await checkUsernameAvailable(formData.username);
-      if (!available) {
-        newErrors.username = 'שם משתמש כבר קיים במערכת';
-      }
     }
 
     if (!formData.email.trim()) {
@@ -53,7 +48,7 @@ const PublicRegistration = () => {
     setErrors({});
 
     try {
-      const isValid = await validateForm();
+      const isValid = validateForm();
       if (!isValid) {
         setSubmitting(false);
         return;
@@ -92,7 +87,7 @@ const PublicRegistration = () => {
           <p className="text-gray-600 mb-6">
             תודה על ההרשמה. הבקשה שלך נשלחה למנהל המערכת לאישור.
             <br />
-            תקבל הודעה לאימייל כאשר החשבון שלך יאושר.
+            לא נשלחת הודעה אוטומטית: לאחר שהמנהל יאשר, אפשר להתחבר עם Google.
           </p>
           <Link
             to="/"

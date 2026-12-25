@@ -13,5 +13,6 @@
       "resolveJsonModule": true,
       "types": ["vite/client", "vitest/globals"]
     },
-    "include": ["src", "src/custom.d.ts"]
+    "include": ["src", "src/custom.d.ts"],
+    "exclude": ["src/test/rules"]
   }

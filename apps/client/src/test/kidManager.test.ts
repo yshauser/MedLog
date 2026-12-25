@@ -2,12 +2,12 @@ import { describe, it, expect } from 'vitest';
 import { calculateAge, updateDateYearTo4digits } from '../services/kidManager';
 
 describe('calculateAge', () => {
-  it('returns age in months for a child under 2', () => {
+  it('returns a fraction of a year for a child under 2', () => {
     const today = new Date();
     const tenMonthsAgo = new Date(today.getFullYear(), today.getMonth() - 10, today.getDate());
     const birthDate = `${String(tenMonthsAgo.getDate()).padStart(2, '0')}/${String(tenMonthsAgo.getMonth() + 1).padStart(2, '0')}/${tenMonthsAgo.getFullYear()}`;
     const age = calculateAge(birthDate);
-    expect(age).toBe(10);
+    expect(age).toBeCloseTo(10 / 12);
   });
 
   it('returns age in years for a child of 5', () => {

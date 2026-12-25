@@ -1,3 +1,5 @@
+> **מיושן.** המסמך העדכני: [ARCHITECTURE.md](../../ARCHITECTURE.md). נשמר להיסטוריה בלבד.
+
 # MedLog (תרופותי) — Architecture & Functions Plan
 
 **Version:** 0.19.0  

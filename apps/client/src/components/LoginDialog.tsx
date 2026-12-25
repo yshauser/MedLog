@@ -5,23 +5,11 @@ import { useAuth } from '../Users/AuthContext';
 import { useNetworkStatus } from '../hooks/useNetworkStatus';
 
 const LoginDialog = ({ onClose }: { onClose: () => void }) => {
-  const [username, setUsername] = useState('');
   const [error, setError] = useState('');
   const [googleLoading, setGoogleLoading] = useState(false);
-  const { login, loginWithGoogle } = useAuth();
+  const { loginWithGoogle } = useAuth();
   const { isOnline } = useNetworkStatus();
   const { t } = useTranslation();
-
-  const handleLogin = () => {
-    if (username.trim()) {
-      const result = login(username);
-      if (result.success) {
-        onClose();
-      } else {
-        setError(result.message || 'התחברות נכשלה');
-      }
-    }
-  };
 
   const handleGoogleLogin = async () => {
     setError('');
@@ -66,37 +54,6 @@ const LoginDialog = ({ onClose }: { onClose: () => void }) => {
 
         {!isOnline && (
           <p className="text-amber-600 text-xs text-center mb-3">{t('network.loginOffline')}</p>
-        )}
-
-        {import.meta.env.VITE_APP_ENV === 'development' && (
-          <>
-            <div className="flex items-center gap-2 mb-4">
-              <div className="flex-1 h-px bg-gray-200" />
-              <span className="text-xs text-gray-400">או משתמש בדיקה</span>
-              <div className="flex-1 h-px bg-gray-200" />
-            </div>
-
-            {/* Test user username login */}
-            <input
-              type="text"
-              placeholder="הכנס שם משתמש"
-              value={username}
-              onChange={(e) => { setUsername(e.target.value); setError(''); }}
-              onKeyDown={(e) => e.key === 'Enter' && handleLogin()}
-              className="border border-emerald-200 p-3 w-full rounded-xl mb-2"
-            />
-
-            <div className="flex justify-center gap-3 mt-2">
-              <button
-                onClick={handleLogin}
-                disabled={!username.trim() || !isOnline}
-                className="px-4 py-2 bg-emerald-600 text-white rounded-xl disabled:opacity-40"
-              >
-                כניסה
-              </button>
-              <button onClick={onClose} className="px-4 py-2 bg-gray-100 rounded-xl">ביטול</button>
-            </div>
-          </>
         )}
 
         {error && (

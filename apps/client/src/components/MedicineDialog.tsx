@@ -22,12 +22,13 @@ interface MedicineDialogProps {
   allowedMedicines?: string[];
   performedByRole?: 'babysitter';
   familyId?: string;
+  kidId?: string;
   beforeSave?: (medicineName: string) => Promise<void>;
   onSaved?: (entry: LogEntry) => Promise<void>;
 }
 
 export const MedicineDialog: React.FC<MedicineDialogProps > = ({
-    isOpen, onClose, kidName: initialKidName, kidWeight: initialKidWeight, kidAge: initialKidAge, kidFavoriteMedicine, logData, setLogData, isQuickAdd = false, allowedMedicines, performedByRole, familyId, beforeSave, onSaved }) => {
+    isOpen, onClose, kidName: initialKidName, kidWeight: initialKidWeight, kidAge: initialKidAge, kidFavoriteMedicine, logData, setLogData, isQuickAdd = false, allowedMedicines, performedByRole, familyId, kidId, beforeSave, onSaved }) => {
 // console.log('initials', { initialKidName, initialKidWeight, initialKidAge});
   const { t } = useTranslation();
   const { addPending } = useSync();
@@ -152,6 +153,8 @@ export const MedicineDialog: React.FC<MedicineDialogProps > = ({
       id: crypto.randomUUID(),  
       logDate, logHour, kidName, temperature, selectedMedicine, actualDosage,
       familyId: familyId ?? user?.familyId,
+      ...(kidId ? { kidId } : {}),
+      ...(selectedMedicine ? { medicineId: MedicineManager.findMedicineByName(selectedMedicine)?.id } : {}),
       ...(performedByRole ? { performedByRole, performedBy: user?.username } : {})
     };
     if (navigator.onLine) {
@@ -206,7 +209,7 @@ export const MedicineDialog: React.FC<MedicineDialogProps > = ({
               <div className="relative flex-1">
                 <input
                   type="number"
-                  step="1"
+                  step="any"
                   min="0"
                   max="150"
                   className="w-full p-2 border rounded text-right"
@@ -231,7 +234,7 @@ export const MedicineDialog: React.FC<MedicineDialogProps > = ({
               <div className="relative flex-1">
                 <input
                   type="number"
-                  step="1"
+                  step="any"
                   min="0"
                   max="120"
                   className="w-full p-2 border rounded text-right"

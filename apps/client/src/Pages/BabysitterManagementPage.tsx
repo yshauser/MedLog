@@ -9,7 +9,18 @@ import {
   assignBabysitter, expireStaleAssignments, getFamilyActivity, getFamilyAssignments, getPreset,
   isAssignmentActive, revokeAssignment, updateAssignment
 } from '../services/babysitterManager';
+import { getDocument } from '../services/firestoreService';
 import { useNetworkStatus } from '../hooks/useNetworkStatus';
+
+const activityLabels: Record<BabysitterActivity['type'], string> = {
+  assigned: 'נוצר שיוך',
+  unassigned: 'השיוך בוטל',
+  expired: 'פג תוקף',
+  config_updated: 'ההרשאות עודכנו',
+  medicine_given: 'תועדה תרופה',
+  task_checked: 'סומנה נטילה',
+  task_unchecked: 'בוטל סימון נטילה'
+};
 
 export const BabysitterManagementPage = () => {
   const { user, users, kids, getCurrentUserFamily } = useAuth();
@@ -28,7 +39,19 @@ export const BabysitterManagementPage = () => {
   const family = getCurrentUserFamily();
   const medicines = MedicineManager.getMedicineGroups().map(g => g.data[0]).filter(m =>
     user && canUseMedicine(m, user.familyId, family?.medicineIds));
-  const babysitter = users.find(u => u.email?.toLowerCase() === email.trim().toLowerCase());
+  const [babysitter, setBabysitter] = useState<{ username: string }>();
+  useEffect(() => {
+    setBabysitter(undefined);
+    const address = email.trim().toLowerCase();
+    if (!/^[^\s@/]+@[^\s@/]+\.[a-z]{2,}$/.test(address)) return;
+    let cancelled = false;
+    getDocument<{ username: string }>('user_access', address)
+      .then(found => { if (!cancelled) setBabysitter(found); })
+      .catch(console.error);
+    return () => { cancelled = true; };
+  }, [email]);
+  const privateMedicines = (ids: string[]) =>
+    medicines.filter(m => m.visibility === 'private' && ids.includes(m.id));
 
   const refresh = async () => {
     if (!user) return;
@@ -46,7 +69,7 @@ export const BabysitterManagementPage = () => {
   useEffect(() => {
     if (!babysitter || editing) return;
     let cancelled = false;
-    Promise.all(kidIds.map(async kidId => ({ kidId, preset: await getPreset(kidId, email.trim()) })))
+    Promise.all(kidIds.map(async kidId => ({ kidId, preset: await getPreset(user!.familyId, kidId, email.trim()) })))
       .then(items => {
         if (!cancelled) setPermissions(prev => {
           const next = { ...prev };
@@ -59,7 +82,7 @@ export const BabysitterManagementPage = () => {
         });
       }).catch(console.error);
     return () => { cancelled = true; };
-  }, [email, kidIds.join(','), editing]);
+  }, [babysitter, kidIds.join(','), editing]);
 
   const toggle = (kidId: string, field: 'medicines' | 'tasks', id: string) => {
     setPermissions(prev => {
@@ -93,7 +116,8 @@ export const BabysitterManagementPage = () => {
         await updateAssignment(editing, {
           allowedMedicines: permissions[editing.kidId]?.medicines ?? [],
           allowedTaskIds: permissions[editing.kidId]?.tasks ?? [],
-          expiresAt
+          expiresAt,
+          privateMedicines: privateMedicines(permissions[editing.kidId]?.medicines ?? [])
         }, user.username);
       } else {
         for (const kidId of kidIds) {
@@ -107,6 +131,7 @@ export const BabysitterManagementPage = () => {
             kidId, kidName: kid.name, familyId: user.familyId, familyName: family.name,
             createdByOwner: user.username, allowedMedicines: permissions[kidId]?.medicines ?? [],
             allowedTaskIds: permissions[kidId]?.tasks ?? [],
+            privateMedicines: privateMedicines(permissions[kidId]?.medicines ?? []),
             assignedAt: new Date().toISOString(), expiresAt, status: 'active'
           });
         }
@@ -131,7 +156,7 @@ export const BabysitterManagementPage = () => {
           setEmail(e.target.value); setPermissions({});
         }} list="babysitter-users" className="mt-1 w-full p-3 border rounded-xl" placeholder="name@example.com" />
       </label>
-      <datalist id="babysitter-users">{users.filter(u => u.email && u.username !== user.username)
+      <datalist id="babysitter-users">{users.filter(u => u.email && u.familyId === user.familyId && u.username !== user.username)
         .map(u => <option key={u.username} value={u.email} />)}</datalist>
       {email && !babysitter && <p className="text-amber-700 text-sm">המשתמש לא נמצא. <Link to="/register" className="underline">אפשר להירשם כאן</Link></p>}
       {!editing && <div>
@@ -181,6 +206,7 @@ export const BabysitterManagementPage = () => {
         {isAssignmentActive(a) && <div className="flex gap-2">
           <button disabled={!isOnline} onClick={() => edit(a)} className="text-emerald-700">ערוך</button>
           <button disabled={!isOnline} onClick={async () => {
+            if (!window.confirm(`לבטל את השיוך של ${a.kidName} ל-${a.babysitterEmail}?`)) return;
             try { await revokeAssignment(a, user.username); await refresh(); }
             catch (e) { setError(String(e)); }
           }} className="text-rose-700">בטל</button>
@@ -192,7 +218,7 @@ export const BabysitterManagementPage = () => {
         יומן פעילות {showHistory ? '−' : '+'}
       </button>
       {showHistory && activity.map(a => <div key={a.id} className="border-t py-2 text-sm">
-        {new Date(a.timestamp).toLocaleString('he-IL')} · {a.kidName} · {a.performedBy} · {a.type} {a.details}
+        {new Date(a.timestamp).toLocaleString('he-IL')} · {a.kidName} · {a.performedBy} · {activityLabels[a.type] ?? a.type} {a.details}
       </div>)}
     </section>
   </main>;

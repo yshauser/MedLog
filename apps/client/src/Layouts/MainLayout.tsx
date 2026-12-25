@@ -1,30 +1,34 @@
 // src/layouts/MainLayout.tsx
-import React, { useState } from 'react';
+import React, { lazy, Suspense, useState } from 'react';
 import { Routes, Route } from 'react-router-dom';
 import { useAuth } from '../Users/AuthContext';
 import LoginDialog from '../components/LoginDialog';
 import { Header } from '../components/Header';
 import { Navigation } from '../components/Navigation';
 import { HomePage } from '../Pages/HomePage'
-import { LogPage } from '../Pages/LogPage';
-import { MedicinesPage } from '../Pages/MedicinesPage';
-import { KidsPage } from '../Pages/KidsPage';
-import { NotFoundPage } from '../Pages/NotFound';
 import { LogEntry } from '../types';
-import ScheduledPage from '../Pages/ScheduledPage';
-import UserManagement from '../Pages/Settings/UserManagement';
-import MedicineManagement from '../Pages/Settings/MedicineManagement';
-import PublicRegistration from '../Pages/PublicRegistration';
 import { NetworkStatusBanner } from '../components/NetworkStatusBanner';
-import { BabysitterManagementPage } from '../Pages/BabysitterManagementPage';
-import { MyKidsPage } from '../Pages/MyKidsPage';
+import { useTaskReminders } from '../hooks/useTaskReminders';
+
+const LogPage = lazy(() => import('../Pages/LogPage').then(m => ({ default: m.LogPage })));
+const MedicinesPage = lazy(() => import('../Pages/MedicinesPage').then(m => ({ default: m.MedicinesPage })));
+const KidsPage = lazy(() => import('../Pages/KidsPage').then(m => ({ default: m.KidsPage })));
+const NotFoundPage = lazy(() => import('../Pages/NotFound').then(m => ({ default: m.NotFoundPage })));
+const ScheduledPage = lazy(() => import('../Pages/ScheduledPage'));
+const UserManagement = lazy(() => import('../Pages/Settings/UserManagement'));
+const MedicineManagement = lazy(() => import('../Pages/Settings/MedicineManagement'));
+const PublicRegistration = lazy(() => import('../Pages/PublicRegistration'));
+const BabysitterManagementPage = lazy(() => import('../Pages/BabysitterManagementPage').then(m => ({ default: m.BabysitterManagementPage })));
+const MyKidsPage = lazy(() => import('../Pages/MyKidsPage').then(m => ({ default: m.MyKidsPage })));
 
 export const MainLayout = () => {
   const [logData, setLogData] = useState<LogEntry[]>([]);
   const { user } = useAuth();
+  useTaskReminders(user?.familyId);
 
   return (
     <div className="min-h-screen app-shell">
+      <Suspense fallback={<div className="p-6 text-center" role="status">טוען...</div>}>
       <Routes>
         <Route path="/register" element={<PublicRegistration />} />
         <Route path="*" element={
@@ -48,6 +52,7 @@ export const MainLayout = () => {
           </div>
         } />
       </Routes>
+      </Suspense>
     </div>
   );
 };

@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { useLocation } from 'react-router-dom';
 import { Kid } from '../types.ts';
-import { calculateAge, KidManager, updateDateYearTo4digits } from '../services/kidManager.ts';
+import { calculateAge, formatAge, KidManager, updateDateYearTo4digits } from '../services/kidManager.ts';
 import { DragDropContext, Droppable, Draggable } from '@hello-pangea/dnd';
 import { Pencil, Trash, ArrowUpDown } from 'lucide-react';
 import { useAuth } from '../Users/AuthContext.tsx';
@@ -215,7 +215,7 @@ export const KidsPage = () => {
   }, [kids]);
 
   useEffect (() => {
-    if (location.state?.openAddForm) {
+    if (location.state?.openAddForm && (user?.role === 'admin' || user?.role === 'owner')) {
       setIsModalOpen(true);
     }
   }, []);
@@ -310,7 +310,7 @@ export const KidsPage = () => {
                         onClick={() => toggleRowExpansion(kid.id)}
                         >
                         <h3 className="text-lg font-medium flex-1">{kid.name}</h3>
-                        <span className="text-gray-600 mx-4">{t('kids.age')}: {kid.age}</span>
+                        <span className="text-gray-600 mx-4">{t('kids.age')}: {kid.age === undefined || Number.isNaN(kid.age) ? '—' : formatAge(kid.age)}</span>
                           {user?.role === 'admin' || user?.role === 'owner' ? (
                         <div className="flex items-center space-x-2">
                           <button

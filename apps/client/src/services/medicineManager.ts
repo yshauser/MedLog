@@ -1,5 +1,5 @@
 import {SuspensionMedicine, CapletMedicine, GranulesMedicine, Medicine, CapsulesMedicine, SuppositoriesMedicine, OralDropsMedicine, InhalersMedicine, OintmentsMedicine} from '../types';
-import { getMedicines, getCollection } from './firestoreService';
+import { getMedicines, getCollection, Viewer } from './firestoreService';
 
 interface DefaultUnits {
   suspension: string;
@@ -62,16 +62,26 @@ export interface MedicineGroup {
   data: Medicine[];
 }
 
+const audienceNames: Record<string, string> = { kids: 'ילדים', adults: 'מבוגרים', all: 'כולם' };
+export const normalizeAudience = (audience: string): string => audienceNames[audience] ?? audience;
+
 export class MedicineManager {
   private static medicineGroups: MedicineGroup[] = [];
   private static activeIngredients: Record<string, ActiveIngredient> = {};
   private static targetAudience: Record<string, TargetAudience> = {};
   private static metadata: Metadata | null = null;
 
-  static async initialize(): Promise<void> {
+  private static viewer: Viewer | null = null;
+  private static loadCount = 0;
+
+  // Passing a viewer (or null) changes whose private medicines are loaded.
+  static async initialize(viewer?: Viewer | null): Promise<void> {
+    if (viewer !== undefined) this.viewer = viewer;
+    const load = ++this.loadCount;
     try {
       // Get medicines from Firestore
-      const medicines = await getMedicines();
+      const medicines = (await getMedicines(this.viewer)).map(medicine =>
+        ({ ...medicine, targetAudience: normalizeAudience(medicine.targetAudience) }));
       
       // Get metadata document from Firestore
       const metadataCollection = await getCollection<any>('metadata');
@@ -84,6 +94,8 @@ export class MedicineManager {
       }
       
       console.log('MedicineManager from Firestore', { medicines, metadata: this.metadata });
+
+      if (load !== this.loadCount) return;
 
       // Group medicines by type
       const suspensionMeds = medicines.filter(med => med.type === 'suspension');
@@ -136,6 +148,15 @@ export class MedicineManager {
     }
   }
 
+  // Private medicines a family shared with its babysitter.
+  static include(medicines: Medicine[]): void {
+    medicines.forEach(medicine => {
+      if (!this.medicineGroups.some(group => group.data[0].id === medicine.id)) {
+        this.medicineGroups.push({ name: medicine.hebName, data: [medicine] });
+      }
+    });
+  }
+
   static getMedicineGroups(): MedicineGroup[] {
     return this.medicineGroups;
   }
@@ -170,7 +191,7 @@ export class MedicineManager {
 
   static findMedicinesByTargetAudience (audience: string): MedicineGroup[] {
     console.log ('in targetAudience', {audience});
-    if (audience === 'kids') {audience = 'ילדים'} else if (audience === 'adults'){audience = 'מבוגרים'}
+    audience = normalizeAudience(audience);
     const requested = this.medicineGroups.filter(group => group.data.some(medicine => medicine.targetAudience === audience));
     const all = this.medicineGroups.filter(group => group.data.some(medicine => medicine.targetAudience === 'כולם'));
     console.log ('after targetAudience', {requested,all});

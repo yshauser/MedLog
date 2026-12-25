@@ -52,6 +52,10 @@ const UserFormDialog = ({ editingUser, onClose }: Props) => {
       setError('שם משתמש כבר קיים');
       return;
     }
+    if (!isEdit && showNewFamilyInput && !formData.familyName.trim()) {
+      setError('יש להזין שם למשפחה החדשה');
+      return;
+    }
     if (!isEdit && currentUser?.role === 'admin' && !showNewFamilyInput && !formData.familyId) {
       setError('יש לבחור משפחה');
       return;
@@ -62,7 +66,7 @@ const UserFormDialog = ({ editingUser, onClose }: Props) => {
     try {
       if (isEdit) {
         await updateUser(formData.username, {
-          email: formData.email.trim() || undefined,
+          email: formData.email.trim(),
           role: formData.role,
           familyId: formData.familyId || undefined,
         });
@@ -108,7 +112,7 @@ const UserFormDialog = ({ editingUser, onClose }: Props) => {
         <div className="mb-3">
           <input
             type="email"
-            placeholder="אימייל (Google, אופציונלי)"
+            placeholder="אימייל Google (נדרש להתחברות)"
             value={formData.email}
             onChange={(e) => setFormData({ ...formData, email: e.target.value })}
             className="w-full p-2 border rounded"
@@ -131,16 +135,20 @@ const UserFormDialog = ({ editingUser, onClose }: Props) => {
         {/* Family — admin only */}
         {currentUser?.role === 'admin' && (
           <div className="mb-3">
-            <div className="flex items-center mb-2">
+            {!isEdit && <div className="flex items-center mb-2">
               <input
                 type="checkbox"
                 id="newFamilyCheck"
                 checked={showNewFamilyInput}
-                onChange={(e) => setShowNewFamilyInput(e.target.checked)}
+                onChange={(e) => {
+                  setShowNewFamilyInput(e.target.checked);
+                  // A new family starts with its owner.
+                  setFormData(prev => ({ ...prev, role: e.target.checked ? 'owner' : 'user' }));
+                }}
                 className="mr-2"
               />
               <label htmlFor="newFamilyCheck">משפחה חדשה</label>
-            </div>
+            </div>}
             {showNewFamilyInput ? (
               <input
                 type="text"

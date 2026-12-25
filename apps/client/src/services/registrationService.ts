@@ -1,7 +1,7 @@
 import { collection, addDoc, getDocs, doc, updateDoc, query, where, Timestamp, getDoc, serverTimestamp } from 'firebase/firestore';
 import { db } from '../firebase';
 import { RegistrationRequest } from '../types';
-import { User, Family } from '../Users/AuthContext';
+import { User } from '../Users/AuthContext';
 
 export const submitRegistration = async (data: {
   username: string;
@@ -52,14 +52,14 @@ export const approveRegistration = async (
   const requestDoc = await getDoc(doc(db, 'registration_requests', requestId));
   
   if (!requestDoc.exists()) {
-    throw new Error('Registration request not found');
+    throw new Error('בקשת ההרשמה לא נמצאה');
   }
 
   const requestData = requestDoc.data();
   
   const isAvailable = await checkUsernameAvailable(requestData.username);
   if (!isAvailable) {
-    throw new Error('Username is no longer available');
+    throw new Error('שם המשתמש כבר תפוס');
   }
 
   await addUserFn({

@@ -14,6 +14,5 @@ if (container) {
   const refreshMedicines = () => MedicineManager.initialize()
     .then(() => window.dispatchEvent(new Event('medlog:medicines-updated')))
     .catch(error => console.error('Medicine data could not be loaded:', error));
-  void refreshMedicines();
   window.addEventListener('online', refreshMedicines);
 }

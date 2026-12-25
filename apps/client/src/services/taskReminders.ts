@@ -18,6 +18,6 @@ export const shouldRemind = (task: TaskEntry, now: Date): boolean => {
   const end = new Date(start);
   end.setDate(start.getDate() + task.taskDays - 1);
   if (date < start || date > end) return false;
-  const key = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+  const key = timeAndDateFormatter.toDateKey(now);
   return !(task.takesHistory?.find(record => record.date === key)?.takes.some(Boolean));
 };

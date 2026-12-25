@@ -1,6 +1,7 @@
 // TaskManager.ts
-import { TaskEntry } from '../types';
+import { DailyTakes, TaskEntry } from '../types';
 import { getTasks, getTasksByFamily } from './firestoreService';
+import { timeAndDateFormatter } from './uiUtils';
 
 export class TaskManager {
   static async loadTasks(): Promise<TaskEntry[]> {
@@ -27,6 +28,21 @@ export class TaskManager {
     }
   }
 }
+
+export const filterTakesHistory = (history: DailyTakes[], start: Date, end: Date): DailyTakes[] => {
+  const from = timeAndDateFormatter.toDateKey(start);
+  const to = timeAndDateFormatter.toDateKey(end);
+  return history.filter(record => record.date >= from && record.date <= to);
+};
+
+export const validateTask = (task: Partial<TaskEntry>): string | null => {
+  if (!task.taskUser) return 'יש לבחור ילד/ה';
+  if (!task.medicine?.trim()) return 'יש למלא שם תרופה';
+  if (!task.taskStartDate) return 'יש לבחור תאריך התחלה';
+  if (!(Number(task.taskDays) >= 1)) return 'מספר הימים חייב להיות 1 לפחות';
+  if (!(Number(task.timesPerDay) >= 1)) return 'מספר הפעמים ביום חייב להיות 1 לפחות';
+  return null;
+};
 
 export const calculateRemainingDays = (endDate: string): number => {
   if (!endDate) return 0;

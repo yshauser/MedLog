@@ -1,77 +1,167 @@
 rules_version = '2';
 
-// Firebase Auth is now required for all access.
-// Google users are authenticated via Firebase Auth (request.auth != null).
-// Test users (username-only login) bypass Firebase Auth — they are only
-// usable in development; in production all users should have Google sign-in.
-// TODO: Add per-family scoping rules as a future improvement.
-
+// Every permission is derived from user_access/{lower-case e-mail}: {username, familyId, role}.
 service cloud.firestore {
   match /databases/{database}/documents {
 
-    // Medicine reference data — public read (needed at app startup before login), auth required to write
-    match /medicines/{docId} {
-      allow read: if true;
-      allow write: if request.auth != null;
+    function signedIn() {
+      return request.auth != null && request.auth.token.get('email_verified', false) == true;
+    }
+    function email() { return request.auth.token.email.lower(); }
+    // Also hard-coded in src/constants.ts.
+    function isSuper() { return signedIn() && email() == 'yshauser@gmail.com'; }
+    function accessPath() { return /databases/$(database)/documents/user_access/$(email()); }
+    function registered() { return signedIn() && exists(accessPath()); }
+    function access() { return get(accessPath()).data; }
+    function isAdmin() { return isSuper() || (registered() && access().role == 'admin'); }
+    function isMember(familyId) { return registered() && access().familyId == familyId; }
+    function isOwner(familyId) { return isMember(familyId) && access().role == 'owner'; }
+    function isAnyOwner() { return registered() && access().role == 'owner'; }
+    function changedOnly(fields) {
+      return request.resource.data.diff(resource.data).affectedKeys().hasOnly(fields);
+    }
+
+    function assignmentPath(kidId) {
+      return /databases/$(database)/documents/babysitter_assignments/$(kidId + '_' + email());
+    }
+    function assignment(kidId) { return get(assignmentPath(kidId)).data; }
+    function isSitter(kidId, familyId) {
+      return registered() && kidId is string && exists(assignmentPath(kidId))
+        && assignment(kidId).familyId == familyId
+        && assignment(kidId).status == 'active'
+        && (!('expiresAtMs' in assignment(kidId)) || request.time.toMillis() <= assignment(kidId).expiresAtMs);
+    }
+
+    match /user_access/{accessEmail} {
+      // Owners may look up one address they already know (to add a babysitter), never list them.
+      allow get: if signedIn() && (accessEmail == email() || isAdmin() || isAnyOwner());
+      allow list: if isAdmin();
+      allow create, update: if (accessEmail != 'yshauser@gmail.com' || isSuper())
+        && (isSuper() || request.resource.data.role != 'admin')
+        && (isAdmin() || (
+          isOwner(request.resource.data.familyId)
+          && (resource == null || resource.data.familyId == access().familyId)
+          && request.resource.data.role in ['owner', 'user']
+          // The entry must match the user record written in the same batch.
+          && getAfter(/databases/$(database)/documents/users/$(request.resource.data.username)).data.email.lower() == accessEmail
+          && getAfter(/databases/$(database)/documents/users/$(request.resource.data.username)).data.familyId == access().familyId
+        ));
+      allow delete: if accessEmail != 'yshauser@gmail.com' && (isAdmin() || isOwner(resource.data.familyId));
+    }
+
+    match /users/{username} {
+      allow read: if isAdmin() || (registered()
+        && (resource == null || resource.data.familyId == access().familyId));
+      allow create, update: if (username != 'admin' || isSuper())
+        && (request.resource.data.get('email', '').lower() != 'yshauser@gmail.com' || username == 'admin')
+        && (isSuper() || request.resource.data.role != 'admin'
+          || (resource != null && resource.data.role == 'admin' && isAdmin()))
+        && (isAdmin() || (
+          isOwner(request.resource.data.familyId)
+          && (resource == null || resource.data.familyId == access().familyId)
+          && request.resource.data.role in ['owner', 'user']
+        ));
+      // Everyone may reorder their own kids.
+      allow update: if registered() && access().username == username && changedOnly(['kidOrder']);
+      allow delete: if username != 'admin' && resource.data.get('email', '').lower() != 'yshauser@gmail.com'
+        && (isAdmin() || isOwner(resource.data.familyId));
+    }
+
+    match /families/{familyId} {
+      allow read: if isAdmin() || isMember(familyId);
+      allow write: if isAdmin() && (familyId != 'admin-family' || isSuper());
+      allow update: if isOwner(familyId) && changedOnly(['medicineIds', 'ownerId']);
+    }
+
+    match /medicines/{medicineId} {
+      // Public medicines are readable before login (loaded at startup).
+      allow read: if resource == null
+        || resource.data.get('visibility', 'public') == 'public'
+        || isAdmin()
+        || (registered() && access().familyId in resource.data.get('familyIds', []));
+      allow create: if isAdmin() || (isAnyOwner()
+        && request.resource.data.visibility == 'private'
+        && request.resource.data.familyIds == [access().familyId]);
+      allow update: if isAdmin() || (isAnyOwner()
+        && resource.data.visibility == 'private' && resource.data.familyIds == [access().familyId]
+        && request.resource.data.visibility == 'private'
+        && request.resource.data.familyIds == [access().familyId]);
+      allow delete: if isAdmin() || (isAnyOwner()
+        && resource.data.get('visibility', 'public') == 'private'
+        && resource.data.familyIds == [access().familyId]);
     }
 
     match /metadata/{docId} {
       allow read: if true;
-      allow write: if false;
+      allow write: if isAdmin();
     }
 
-    // Operational collections — require Firebase Auth session
-    match /kids/{docId} {
-      allow read, write: if request.auth != null;
+    match /kids/{kidId} {
+      allow read: if isAdmin() || isMember(resource.data.familyId) || isSitter(kidId, resource.data.familyId);
+      allow create: if isAdmin() || isOwner(request.resource.data.familyId);
+      allow update: if isAdmin()
+        || (isOwner(resource.data.familyId) && isOwner(request.resource.data.familyId));
+      allow delete: if isAdmin() || isOwner(resource.data.familyId);
     }
 
-    match /logs/{docId} {
-      allow read, write: if request.auth != null;
+    match /logs/{logId} {
+      allow read: if isAdmin() || isMember(resource.data.familyId);
+      allow create: if isAdmin() || isMember(request.resource.data.familyId) || (
+        isSitter(request.resource.data.kidId, request.resource.data.familyId)
+        && request.resource.data.kidName == assignment(request.resource.data.kidId).kidName
+        && request.resource.data.performedByRole == 'babysitter'
+        && request.resource.data.performedBy == access().username
+        && (request.resource.data.selectedMedicine == ''
+          || request.resource.data.medicineId in assignment(request.resource.data.kidId).allowedMedicines)
+      );
+      allow update: if isAdmin()
+        || (isMember(resource.data.familyId) && isMember(request.resource.data.familyId));
+      allow delete: if isAdmin() || isMember(resource.data.familyId);
     }
 
-    match /tasks/{docId} {
-      allow read, write: if request.auth != null;
+    match /tasks/{taskId} {
+      function sitterMayUse() {
+        return isSitter(resource.data.get('kidId', ''), resource.data.familyId)
+          && taskId in assignment(resource.data.kidId).allowedTaskIds;
+      }
+      allow read: if isAdmin() || isMember(resource.data.familyId) || sitterMayUse();
+      allow create: if isAdmin() || isMember(request.resource.data.familyId);
+      allow update: if isAdmin()
+        || (isMember(resource.data.familyId) && isMember(request.resource.data.familyId))
+        || (sitterMayUse() && changedOnly(['takesHistory']));
+      allow delete: if isAdmin() || isMember(resource.data.familyId);
     }
 
-    match /users/{docId} {
-      allow read: if true;
-      allow create, update: if request.auth != null &&
-        (docId != 'admin' || request.auth.token.email == 'yshauser@gmail.com') &&
-        (request.resource.data.get('email', '') != 'yshauser@gmail.com' || docId == 'admin') &&
-        (request.resource.data.role != 'admin' || request.auth.token.email == 'yshauser@gmail.com');
-      allow delete: if request.auth != null && docId != 'admin' &&
-        resource.data.get('email', '') != 'yshauser@gmail.com';
-    }
-
-    match /families/{docId} {
-      allow read: if true;
-      allow write: if request.auth != null &&
-        (docId != 'admin-family' || request.auth.token.email == 'yshauser@gmail.com');
-    }
-
-    // Delegation records are never publicly readable. Owner/babysitter
-    // authorization must also be checked in every client flow.
-    match /babysitter_assignments/{docId} {
-      allow read, create, update: if request.auth != null;
+    match /babysitter_assignments/{assignmentId} {
+      allow read: if isAdmin() || (registered()
+        && (resource.data.babysitterEmail == email() || isOwner(resource.data.familyId)));
+      allow create, update: if assignmentId == request.resource.data.kidId + '_' + request.resource.data.babysitterEmail
+        && get(/databases/$(database)/documents/kids/$(request.resource.data.kidId)).data.familyId
+          == request.resource.data.familyId
+        && (isAdmin() || (isOwner(request.resource.data.familyId)
+          && (resource == null || resource.data.familyId == access().familyId)));
       allow delete: if false;
     }
-    match /babysitter_presets/{docId} {
-      allow read, create, update: if request.auth != null;
+
+    match /babysitter_presets/{presetId} {
+      allow read: if isAdmin() || isOwner(resource.data.familyId);
+      allow create, update: if isAdmin() || (isOwner(request.resource.data.familyId)
+        && (resource == null || resource.data.familyId == access().familyId));
       allow delete: if false;
     }
-    match /babysitter_activity_log/{docId} {
-      allow read, create: if request.auth != null;
+
+    match /babysitter_activity_log/{entryId} {
+      allow read: if isAdmin() || isOwner(resource.data.familyId);
+      allow create: if isAdmin() || isOwner(request.resource.data.familyId) || (
+        isSitter(request.resource.data.kidId, request.resource.data.familyId)
+        && request.resource.data.babysitterEmail == email()
+        && request.resource.data.performedBy == access().username
+      );
       allow update, delete: if false;
     }
 
-    // Registration requests - public write, admin-only read
-    match /registration_requests/{docId} {
-      // Admin can read all registration requests
-      allow read: if request.auth != null && 
-                  exists(/databases/$(database)/documents/users/admin) &&
-                  get(/databases/$(database)/documents/users/admin).data.email == request.auth.token.email;
-      
-      // Anyone (unauthenticated) can create a registration request
+    match /registration_requests/{requestId} {
+      allow read, update: if isAdmin();
       allow create: if request.resource.data.keys().hasAll(['username', 'email', 'familyName', 'timestamp', 'status']) &&
                     request.resource.data.status == 'pending' &&
                     request.resource.data.username is string &&
@@ -81,12 +171,6 @@ service cloud.firestore {
                     request.resource.data.familyName is string &&
                     request.resource.data.familyName.size() >= 2 &&
                     request.resource.data.timestamp == request.time;
-      
-      // Only admin can update registration requests
-      allow update: if request.auth != null && 
-                    exists(/databases/$(database)/documents/users/admin) &&
-                    get(/databases/$(database)/documents/users/admin).data.email == request.auth.token.email;
-      
       allow delete: if false;
     }
   }

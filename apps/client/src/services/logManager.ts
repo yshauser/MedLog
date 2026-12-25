@@ -3,14 +3,14 @@ import { LogEntry } from '../types';
 import { getLogs, getLogsFromCache, addLog, updateLog as updateLogDoc, deleteLog as deleteLogDoc, batchUpdate } from './firestoreService';
 
 export class LogManager {
-  static async loadLogs(): Promise<LogEntry[]> {
+  static async loadLogs(familyId?: string): Promise<LogEntry[]> {
     try {
       if (!navigator.onLine) {
-        const data = await getLogsFromCache();
+        const data = await getLogsFromCache(familyId);
         console.log('Log manager load from cache (offline)', { data });
         return data;
       }
-      const data = await getLogs();
+      const data = await getLogs(familyId);
       console.log('Log manager load from Firestore', { data });
       return data;
     } catch (error) {

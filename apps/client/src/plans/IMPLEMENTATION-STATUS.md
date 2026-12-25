@@ -12,8 +12,8 @@
 
 ## Important deployment blockers / limits
 
-- **Do not deploy as a privacy boundary yet.** Existing Firestore rules allow any authenticated user to read all kids, logs, tasks, assignments, presets and activity, and anyone to read users, families and medicines. UI filtering is not access control; private medicines are not server-side private. Before production rollout, bind Firebase Auth UID to a verified user/family record, scope collection queries and Firestore rules by family/assignment, and migrate ambiguous legacy logs. Test users without Firebase Auth cannot work with protected collections.
-- Firestore security rules have not been exercised against the emulator. Existing production registration approval and deployment flows have not been end-to-end tested. Do not automatically deploy rules or run the migration against live data without reviewing the resulting access model.
+- Family scoping is enforced by `firestore.rules` through `user_access/{email}`. After deploying, the super admin must run the data alignment on User Management; see README.
+- Security rules are covered by emulator tests (`npm run test:rules`). Production deployment and migration have not been run.
 - Local reminders cannot fire when the browser/PWA is closed; reliable background notifications require server-side scheduling and push subscriptions.
 - When a public medicine is edited to private, or a family's membership changes, existing Firestore documents/permissions require a reviewed migration strategy. No data is deleted or moved implicitly.
 - Ointment dosage fields are still based on the old generic age/dose schema. A medically reviewed specification for application amount, surface, and frequency is needed before changing clinical recommendations or migrating existing ointment rules.

@@ -8,8 +8,8 @@ import {
   deleteDoc, 
   query, 
   where,
-  addDoc
 } from 'firebase/firestore';
+import { settleWrite } from './settleWrite';
 import { db } from '../firebase';
 import { Kid, LogEntry, Medicine, TaskEntry } from '../types';
 
@@ -58,6 +58,16 @@ export const getFamilyNameByFamilyId = async (familyId: string): Promise<string 
   }
 };
 
+export const queryBy = async <T>(collectionName: string, field: string, value: string): Promise<T[]> => {
+  const snapshot = await getDocs(query(collection(db, collectionName), where(field, '==', value)));
+  return snapshot.docs.map(d => ({ id: d.id, ...d.data() }) as T);
+};
+
+export const getDocument = async <T>(collectionName: string, id: string): Promise<T | undefined> => {
+  const snapshot = await getDoc(doc(db, collectionName, id));
+  return snapshot.exists() ? ({ id: snapshot.id, ...snapshot.data() } as T) : undefined;
+};
+
 // Generic function to add a document to a collection
 export const addDocument = async <T extends { id?: string }>(
   collectionName: string,
@@ -69,10 +79,11 @@ export const addDocument = async <T extends { id?: string }>(
     const clean = stripUndefined(data);
     if (clean.id) {
       docRef = doc(db, collectionName, clean.id);
-      await setDoc(docRef, clean);
+      await settleWrite(setDoc(docRef, clean));
       return clean.id;
     } else {
-      docRef = await addDoc(collection(db, collectionName), clean);
+      docRef = doc(collection(db, collectionName));
+      await settleWrite(setDoc(docRef, clean));
       return docRef.id;
     }
   } catch (error) {
@@ -91,7 +102,7 @@ export const updateDocument = async <T>(
 ): Promise<void> => {
   try {
     const docRef = doc(db, collectionName, id);
-    await setDoc(docRef, stripUndefined(data), { merge: true });
+    await settleWrite(setDoc(docRef, stripUndefined(data), { merge: true }));
   } catch (error) {
     console.error(`Error updating document in ${collectionName}:`, error);
     throw error;
@@ -105,7 +116,7 @@ export const deleteDocument = async (
 ): Promise<void> => {
   try {
     const docRef = doc(db, collectionName, id);
-    await deleteDoc(docRef);
+    await settleWrite(deleteDoc(docRef));
   } catch (error) {
     console.error(`Error deleting document from ${collectionName}:`, error);
     throw error;
@@ -124,7 +135,7 @@ export const batchUpdate = async <T extends { id: string }>(
     await Promise.all(
       documents.map((document) => {
         const docRef = doc(db, collectionName, document.id);
-        return setDoc(docRef, stripUndefined(document));
+        return settleWrite(setDoc(docRef, stripUndefined(document)));
       })
     );
   } catch (error) {
@@ -174,8 +185,22 @@ export const updateKidsOrder = async (kids: Kid[]): Promise<void> => {
   return batchUpdate<Kid>('kids', kids);
 };
 
-export const getMedicines = async (): Promise<Medicine[]> => {
-  return getCollection<Medicine>('medicines');
+export interface Viewer {
+  role: string;
+  familyId: string;
+}
+
+// Security rules only allow queries that are limited to what the viewer may read.
+export const getMedicines = async (viewer?: Viewer | null): Promise<Medicine[]> => {
+  if (viewer?.role === 'admin') return getCollection<Medicine>('medicines');
+  const read = async (...filters: ReturnType<typeof where>[]) =>
+    (await getDocs(query(collection(db, 'medicines'), ...filters))).docs
+      .map(d => ({ id: d.id, ...d.data() }) as Medicine);
+  const [open, own] = await Promise.all([
+    read(where('visibility', '==', 'public')),
+    viewer ? read(where('visibility', '==', 'private'), where('familyIds', 'array-contains', viewer.familyId)) : []
+  ]);
+  return [...open, ...own];
 };
 
 export const addMedicine = async (medicine: Medicine): Promise<string> => {
@@ -221,18 +246,16 @@ export const deleteTask = async (id: string): Promise<void> => {
   return deleteDocument('tasks', id);
 };
 
-export const getLogs = async (): Promise<LogEntry[]> => {
-  return getCollection<LogEntry>('logs');
-};
+const logsQuery = (familyId?: string) => familyId
+  ? query(collection(db, 'logs'), where('familyId', '==', familyId))
+  : collection(db, 'logs');
 
-export const getLogsFromCache = async (): Promise<LogEntry[]> => {
+export const getLogs = async (familyId?: string): Promise<LogEntry[]> =>
+  (await getDocs(logsQuery(familyId))).docs.map(d => ({ id: d.id, ...d.data() }) as LogEntry);
+
+export const getLogsFromCache = async (familyId?: string): Promise<LogEntry[]> => {
   try {
-    const querySnapshot = await getDocsFromCache(collection(db, 'logs'));
-    const data: LogEntry[] = [];
-    querySnapshot.forEach((doc) => {
-      data.push({ id: doc.id, ...doc.data() } as LogEntry);
-    });
-    return data;
+    return (await getDocsFromCache(logsQuery(familyId))).docs.map(d => ({ id: d.id, ...d.data() }) as LogEntry);
   } catch (error) {
     console.error('Error getting logs from cache:', error);
     return [];
@@ -254,7 +277,7 @@ export const deleteLog = async (id: string): Promise<void> => {
 export const updateUserKidOrder = async (userId: string, kidOrder: string[]): Promise<void> => {
   try {
     const userRef = doc(db, 'users', userId);
-    await setDoc(userRef, { kidOrder }, { merge: true });
+    await settleWrite(setDoc(userRef, { kidOrder }, { merge: true }));
   } catch (error) {
     console.error('Error updating user kid order:', error);
     throw error;

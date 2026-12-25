@@ -4,6 +4,7 @@ import { timeAndDateFormatter } from '../services/uiUtils';
 import FullCalendar from '@fullcalendar/react';
 import dayGridPlugin from '@fullcalendar/daygrid';
 import interactionPlugin from '@fullcalendar/interaction';
+import heLocale from '@fullcalendar/core/locales/he';
 import { CalendarCheck, X } from 'lucide-react';
 import './TaskCalendar.css';
 
@@ -227,6 +228,7 @@ const TaskCalendar: React.FC<CalendarProps> = ({ task, onClose, onUpdateTask }) 
           <FullCalendar
             plugins={[dayGridPlugin, interactionPlugin]}
             initialView="dayGridMonth"
+            locale={heLocale}
             selectable={true}
             selectConstraint={{
               start: startDate,

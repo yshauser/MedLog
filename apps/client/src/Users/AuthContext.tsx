@@ -1,9 +1,11 @@
 import React, { createContext, useContext, useState, ReactNode, useEffect } from 'react';
-import { getDocs, collection, doc, setDoc, deleteDoc, query, where } from 'firebase/firestore';
-import { signInWithPopup, GoogleAuthProvider, signOut, onAuthStateChanged } from 'firebase/auth';
+import { getDoc, getDocs, collection, doc, setDoc, query, where, writeBatch, deleteField } from 'firebase/firestore';
+import { signInWithPopup, GoogleAuthProvider, signOut, onAuthStateChanged, User as FirebaseUser } from 'firebase/auth';
 import { db, auth } from '../firebase';
 import { Kid } from '../types';
 import { KidManager } from '../services/kidManager';
+import { MedicineManager } from '../services/medicineManager';
+import { ADMIN_FAMILY_ID, SUPER_ADMIN_EMAIL } from '../constants';
 
 interface UserData {
   username: string;
@@ -29,7 +31,6 @@ interface AuthContextType {
   kids: Kid[];
   kidsLoading: boolean;
   setKids: React.Dispatch<React.SetStateAction<Kid[]>>;
-  login: (username: string) => { success: boolean, message?: string };
   loginWithGoogle: () => Promise<{ success: boolean, message?: string }>;
   logout: () => Promise<void>;
   addUser: (user: Omit<User, 'familyId'> & { familyId?: string, familyName?: string }) => Promise<void>;
@@ -43,7 +44,52 @@ interface AuthContextType {
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
 
-const AUTH_ADMIN_FAMILY_ID = 'admin-family';
+const toUser = (data: Record<string, any>): User => ({
+  username: data.username,
+  role: data.role,
+  familyId: data.familyId,
+  kidOrder: data.kidOrder,
+  email: data.email,
+  authProvider: data.authProvider
+});
+
+const toFamily = (id: string, data: Record<string, any>): Family =>
+  ({ id, name: data.name, ownerId: data.ownerId, medicineIds: data.medicineIds });
+
+const accessRef = (email: string) => doc(db, 'user_access', email.toLowerCase());
+
+// The super admin works before any access record exists, so creates them on first login.
+const bootstrapSuperAdmin = async (email: string) => {
+  const admin = { username: 'admin', role: 'admin' as const, familyId: ADMIN_FAMILY_ID };
+  const userRef = doc(db, 'users', 'admin');
+  const existing = await getDoc(userRef);
+  const batch = writeBatch(db);
+  batch.set(userRef, { ...admin, email, authProvider: 'google', ...(existing.exists() ? {} : { kidOrder: [] }) }, { merge: true });
+  batch.set(doc(db, 'families', ADMIN_FAMILY_ID), { name: 'Admin Family', ownerId: 'admin' }, { merge: true });
+  batch.set(accessRef(email), admin);
+  await batch.commit();
+  return admin;
+};
+
+// Reads only what the security rules allow this account to see.
+const loadSession = async (firebaseUser: FirebaseUser) => {
+  const email = firebaseUser.email!.toLowerCase();
+  const found = await getDoc(accessRef(email));
+  const access = found.exists() ? found.data()
+    : email === SUPER_ADMIN_EMAIL ? await bootstrapSuperAdmin(email) : null;
+  if (!access) return null;
+
+  const isAdmin = access.role === 'admin';
+  const [userDocs, familyDocs] = await Promise.all([
+    getDocs(isAdmin ? collection(db, 'users')
+      : query(collection(db, 'users'), where('familyId', '==', access.familyId))),
+    isAdmin ? getDocs(collection(db, 'families')).then(s => s.docs)
+      : getDoc(doc(db, 'families', access.familyId)).then(d => d.exists() ? [d] : [])
+  ]);
+  const users = userDocs.docs.map(d => toUser(d.data()));
+  const user = users.find(u => u.username === access.username);
+  return user ? { user, users, families: familyDocs.map(d => toFamily(d.id, d.data()!)) } : null;
+};
 
 export const AuthProvider = ({ children }: { children: ReactNode }) => {
   const [initialized, setInitialized] = useState(false);
@@ -53,139 +99,26 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
   const [kids, setKids] = useState<Kid[]>([]);
   const [kidsLoading, setKidsLoading] = useState(false);
 
-  useEffect(() => {
-    const loadData = async () => {
-      try {
-        // Load families from Firestore
-        const familiesSnapshot = await getDocs(collection(db, 'families'));
-        const familiesData: Family[] = familiesSnapshot.docs.map(doc => ({
-          id: doc.id,
-          name: doc.data().name,
-          ownerId: doc.data().ownerId,
-          medicineIds: doc.data().medicineIds as string[] | undefined
-        }));
+  const applySession = async (firebaseUser: FirebaseUser | null) => {
+    const session = firebaseUser?.email ? await loadSession(firebaseUser) : null;
+    setUser(session?.user ?? null);
+    setUsers(session?.users ?? []);
+    setFamilies(session?.families ?? []);
+    return session;
+  };
 
-        // Load users from Firestore
-        const usersSnapshot = await getDocs(collection(db, 'users'));
-        const usersData: User[] = usersSnapshot.docs.map(doc => ({
-          username: doc.data().username,
-          role: doc.data().role,
-          familyId: doc.data().familyId,
-          kidOrder: doc.data().kidOrder as string[] | undefined,
-          email: doc.data().email as string | undefined,
-          authProvider: doc.data().authProvider as 'google' | 'test' | undefined
-        }));
-
-        // Check if "Admin Family" exists
-        let adminFamilyId = '';
-        const adminFamily = familiesData.find(f => f.name === "Admin Family");
-        if (!adminFamily) {
-          // Keep bootstrap in memory until the admin is authenticated.
-          adminFamilyId = 'admin-family'; // Fixed ID for default family
-          familiesData.push({ id: adminFamilyId, name: "Admin Family", ownerId: 'admin' });
-        } else {
-          adminFamilyId = adminFamily.id;
-        }
-
-        // Check if "admin" user exists
-        const adminUser = usersData.find(u => u.username === 'admin');
-        if (!adminUser) {
-          // Create "admin" user if it doesn't exist (requires auth — will be retried on first Google login)
-          // No-op here: admin doc will be created on first authenticated write
-        }
-
-        setFamilies(familiesData);
-        setUsers(usersData);
-
-        setInitialized(true);
-      } catch (error) {
-        console.error('Error loading data from Firestore:', error);
-        if (!navigator.onLine) {
-          try {
-            const cached = JSON.parse(localStorage.getItem('medlog:families') || '[]');
-            setFamilies(Array.isArray(cached) ? cached : []);
-          } catch { setFamilies([]); }
-        } else setFamilies([]);
-        setUsers([]);
-        setInitialized(true);
-      }
-    };
-
-    loadData();
-  }, []);
-
-  // Ref to hold the latest usersData for use inside onAuthStateChanged closure
-  const [loadedUsersRef, setLoadedUsersRef] = React.useState<User[]>([]);
+  useEffect(() => onAuthStateChanged(auth, firebaseUser => {
+    applySession(firebaseUser)
+      .catch(error => console.error('Error loading the user session:', error))
+      .finally(() => setInitialized(true));
+  }), []);
 
   useEffect(() => {
-    setLoadedUsersRef(users);
-  }, [users]);
-
-  useEffect(() => {
-    // Restore test user session from localStorage (Google users are handled by onAuthStateChanged)
-    const lastUser = localStorage.getItem('lastUser');
-    if (lastUser && import.meta.env.VITE_APP_ENV === 'development') {
-      try {
-        const storedUser = JSON.parse(lastUser);
-        if (storedUser.authProvider !== 'google' && storedUser.username !== 'admin') {
-          const userStillExists = users.some(u => u.username === storedUser.username);
-          if (userStillExists) {
-            const freshUserData = users.find(u => u.username === storedUser.username);
-            setUser(freshUserData || null);
-          } else {
-            localStorage.removeItem('lastUser');
-          }
-        }
-      } catch (error) {
-        console.error('Error parsing stored user:', error);
-        localStorage.removeItem('lastUser');
-      }
-    }
-  // Only run once after users are first loaded
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [initialized]);
-
-  useEffect(() => {
-    const unsubscribe = onAuthStateChanged(auth, (firebaseUser) => {
-      if (firebaseUser?.email) {
-        // Look up by email in current users list
-        let matched = loadedUsersRef.find(u => u.email?.toLowerCase() === firebaseUser.email?.toLowerCase());
-        if (!matched && !navigator.onLine) {
-          try {
-            const cached = JSON.parse(localStorage.getItem('googleProfile') || 'null');
-            if (cached?.uid === firebaseUser.uid &&
-                cached?.user?.email?.toLowerCase() === firebaseUser.email.toLowerCase()) {
-              matched = cached.user as User;
-            }
-          } catch { /* Invalid local cache is ignored. */ }
-        }
-        if (matched) {
-          setUser(matched);
-          localStorage.setItem('googleProfile', JSON.stringify({ uid: firebaseUser.uid, user: matched }));
-        }
-        // If not matched yet, onAuthStateChanged may fire before loadData finishes;
-        // the initialized effect above will handle it on re-load.
-      }
-    });
-    return () => unsubscribe();
-  }, [loadedUsersRef]);
-
-  useEffect(() => {
-    if (user) {
-      // Only persist test users to localStorage; Google users are restored via onAuthStateChanged
-      if (user.authProvider !== 'google' && import.meta.env.VITE_APP_ENV === 'development') {
-        localStorage.setItem('lastUser', JSON.stringify(user));
-      }
-    } else {
-      localStorage.removeItem('lastUser');
-    }
-  }, [user]);
-
-  useEffect(() => {
-    if (user && families.length && navigator.onLine) {
-      localStorage.setItem('medlog:families', JSON.stringify(families));
-    }
-  }, [families, user?.username]);
+    if (!initialized) return;
+    MedicineManager.initialize(user ? { role: user.role, familyId: user.familyId } : null)
+      .then(() => window.dispatchEvent(new Event('medlog:medicines-updated')))
+      .catch(error => console.error('Medicine data could not be loaded:', error));
+  }, [initialized, user?.username, user?.role, user?.familyId]);
 
   const getUserFamily = (username: string) => {
     const userRecord = users.find(u => u.username === username);
@@ -203,61 +136,23 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
     return undefined;
   };
 
-  const login = (username: string): { success: boolean, message?: string } => {
-    if (import.meta.env.VITE_APP_ENV !== 'development' || !navigator.onLine) {
-      return { success: false, message: 'כניסת בדיקה זמינה רק בפיתוח ובמצב מקוון' };
-    }
-    // Find user by username (test users only — Google users use loginWithGoogle)
-    const foundUser = users.find(u => u.username === username);
-
-    if (foundUser && foundUser.authProvider !== 'google' && foundUser.username !== 'admin' && foundUser.email !== 'yshauser@gmail.com') {
-      setUser(foundUser);
-      return { success: true };
-    }
-
-    return {
-      success: false,
-      message: 'משתמש לא נמצא'
-    };
-  };
-
   const loginWithGoogle = async (): Promise<{ success: boolean, message?: string }> => {
     try {
       const provider = new GoogleAuthProvider();
       provider.setCustomParameters({ prompt: 'select_account' });
       const result = await signInWithPopup(auth, provider);
-      const email = result.user.email;
-
-      // Try to match by email in current users list
-      let matched = users.find(u => u.email?.toLowerCase() === email?.toLowerCase());
-
-      // If admin has no email yet, patch it now (we are authenticated)
-      if (!matched) {
-        const adminCandidate = users.find(u => u.username === 'admin' && !u.email);
-        if (email?.toLowerCase() === 'yshauser@gmail.com') {
-          const adminUserRef = doc(db, 'users', 'admin');
-          const patched: User = adminCandidate
-            ? { ...adminCandidate, role: 'admin', email: 'yshauser@gmail.com', authProvider: 'google' }
-            : { username: 'admin', role: 'admin', familyId: AUTH_ADMIN_FAMILY_ID, kidOrder: [], email: 'yshauser@gmail.com', authProvider: 'google' };
-          await setDoc(adminUserRef, patched, { merge: true });
-          await setDoc(doc(db, 'families', AUTH_ADMIN_FAMILY_ID),
-            { name: 'Admin Family', ownerId: 'admin' }, { merge: true });
-          setUsers(prev => [...prev.filter(u => u.username !== 'admin'), patched]);
-          matched = patched;
-        }
-      }
-
-      if (matched) {
-        setUser(matched);
-        localStorage.setItem('googleProfile', JSON.stringify({ uid: result.user.uid, user: matched }));
-        return { success: true };
-      }
+      if (await applySession(result.user)) return { success: true };
       // Signed in to Google but no matching app user
       await signOut(auth);
-      return { success: false, message: `החשבון ${email} אינו רשום. פנה למנהל.` };
+      return { success: false, message: `החשבון ${result.user.email} אינו רשום. פנה למנהל.` };
     } catch (error: any) {
       console.error('Google sign-in error:', error);
-      return { success: false, message: error.message || 'כניסה עם Google נכשלה' };
+      const messages: Record<string, string> = {
+        'auth/popup-blocked': 'הדפדפן חסם את חלון הכניסה. אפשרו חלונות קופצים ונסו שוב.',
+        'auth/popup-closed-by-user': 'חלון הכניסה נסגר לפני סיום ההתחברות.',
+        'auth/network-request-failed': 'אין חיבור לרשת. נסו שוב.'
+      };
+      return { success: false, message: messages[error.code] ?? 'כניסה עם Google נכשלה' };
     }
   };
 
@@ -302,144 +197,110 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
   }, [user]);
 
   const logout = async () => {
-    if (user?.authProvider === 'google') {
-      try { await signOut(auth); } catch (e) { console.error('signOut error', e); }
-    }
-    localStorage.removeItem('googleProfile');
+    await signOut(auth);
     setUser(null);
   };
 
   const addUser = async (newUser: Omit<User, 'familyId'> & { familyId?: string, familyName?: string }) => {
+    const email = newUser.email?.trim().toLowerCase() || undefined;
     if (!user || !navigator.onLine || (user.role !== 'admin' && user.role !== 'owner') ||
         (newUser.role === 'admin' && user.role !== 'admin') ||
-        newUser.username === 'admin' || newUser.email?.toLowerCase() === 'yshauser@gmail.com') {
+        newUser.username === 'admin' || email === SUPER_ADMIN_EMAIL) {
       throw new Error('אין הרשאה להוסיף משתמש זה');
     }
-    console.log('Auth addUser start', { newUser });
-    // Prevent duplicate usernames
-    if (users.some(u => u.username === newUser.username)) {
-      return;
+    if (users.some(u => u.username === newUser.username)) throw new Error('שם משתמש כבר קיים');
+    if (email && users.some(u => u.email?.toLowerCase() === email)) throw new Error('האימייל כבר משויך למשתמש אחר');
+
+    // An owner can only add members to their own family
+    const familyName = user.role === 'admin' ? newUser.familyName?.trim() : undefined;
+    const newFamily: Family | undefined = familyName && !newUser.familyId
+      ? { id: Date.now().toString(), name: familyName, ownerId: newUser.username, medicineIds: [] }
+      : undefined;
+    const familyId = user.role === 'owner' ? user.familyId : newUser.familyId || newFamily?.id;
+    if (!familyId) throw new Error('יש לבחור משפחה');
+
+    const userToAdd: User = {
+      username: newUser.username,
+      role: newUser.role,
+      familyId,
+      kidOrder: [],
+      ...(email ? { email } : {}),
+      authProvider: 'google'
     };
-
-    let familyId = newUser.familyId;
-    let updatedFamilies = [...families];
-    console.log('Auth addUser family data', { familyId, updatedFamilies })
-
-    // If current user is owner, associate new user with owner's family
-    if (user?.role === 'owner') {
-      familyId = user.familyId;
-      console.log('user is owner - set family id same as of the user');
+    const batch = writeBatch(db);
+    if (newFamily) batch.set(doc(db, 'families', newFamily.id), newFamily);
+    batch.set(doc(db, 'users', userToAdd.username), userToAdd);
+    if (email) batch.set(accessRef(email), { username: userToAdd.username, role: userToAdd.role, familyId });
+    try {
+      await batch.commit();
+    } catch (error) {
+      console.error('addUser failed:', error);
+      throw new Error('לא ניתן להוסיף: ייתכן ששם המשתמש או האימייל תפוסים');
     }
-    // If admin is creating a user and specified a new family name
-    else if (user?.role === 'admin' && newUser.familyName && !familyId) {
-      console.log('admin adds user');
-      const newFamilyId = Date.now().toString();
-      const newFamily: Family = {
-        id: newFamilyId,
-        name: newUser.familyName,
-        ownerId: newUser.username,
-        medicineIds: []
-      };
-      
-      // Add family to Firestore
-      const familyRef = doc(db, 'families', newFamilyId);
-      await setDoc(familyRef, newFamily);
-
-      updatedFamilies = [...families, newFamily];
-      console.log('admin creates family', { newFamily, updatedFamilies });
-      setFamilies(updatedFamilies);
-      familyId = newFamilyId;
-    }
-
-    if (familyId) {
-      const userToAdd: User = {
-        username: newUser.username,
-        role: newUser.role,
-        familyId: familyId,
-        kidOrder: [],
-        email: newUser.email,
-        authProvider: newUser.email ? 'google' : 'test'
-      };
-
-      // If this user is an owner and we're creating a new family, update the family's ownerId
-      if (newUser.role === 'owner' && newUser.familyName) {
-        updatedFamilies = updatedFamilies.map(f => {
-          if (f.id === familyId) {
-            return { ...f, ownerId: newUser.username };
-          }
-          return f;
-        });
-        console.log('owner creates family', { updatedFamilies });
-        setFamilies(updatedFamilies);
-      }
-
-      // Add user to Firestore
-      const userRef = doc(db, 'users', newUser.username);
-      await setDoc(userRef, userToAdd);
-
-      // Update local state
-      setUsers([...users, userToAdd]);
-      setFamilies(updatedFamilies);
-      console.log('auth addUser end', { families, updatedFamilies, users });
-    }
+    setUsers(prev => [...prev, userToAdd]);
+    if (newFamily) setFamilies(prev => [...prev, newFamily]);
   };
 
   const updateUser = async (username: string, fields: Partial<Pick<User, 'email' | 'role' | 'familyId'>>) => {
     const target = users.find(u => u.username === username);
+    const email = fields.email === undefined ? undefined : fields.email.trim().toLowerCase();
     if (!user || !navigator.onLine || !target || username === 'admin' ||
-        target.email?.toLowerCase() === 'yshauser@gmail.com' ||
+        target.email?.toLowerCase() === SUPER_ADMIN_EMAIL || email === SUPER_ADMIN_EMAIL ||
         (user.role !== 'admin' && (user.role !== 'owner' || user.familyId !== target.familyId ||
-          fields.familyId && fields.familyId !== user.familyId || fields.role === 'admin')) ||
-        fields.email?.toLowerCase() === 'yshauser@gmail.com') {
+          fields.familyId && fields.familyId !== user.familyId || fields.role === 'admin'))) {
       throw new Error('אין הרשאה לערוך משתמש זה');
     }
-    const userRef = doc(db, 'users', username);
-    const updateData: Record<string, any> = {};
-    if (fields.email !== undefined) {
-      updateData.email = fields.email;
-      updateData.authProvider = fields.email ? 'google' : 'test';
+    if (email && users.some(u => u.username !== username && u.email?.toLowerCase() === email)) {
+      throw new Error('האימייל כבר משויך למשתמש אחר');
     }
-    if (fields.role !== undefined) updateData.role = fields.role;
-    if (fields.familyId !== undefined) updateData.familyId = fields.familyId;
-
-    await setDoc(userRef, updateData, { merge: true });
-
-    // If role changed to owner, update family.ownerId
-    if (fields.role === 'owner' && fields.familyId) {
-      const familyRef = doc(db, 'families', fields.familyId);
-      await setDoc(familyRef, { ownerId: username }, { merge: true });
-      setFamilies(prev => prev.map(f => f.id === fields.familyId ? { ...f, ownerId: username } : f));
+    const oldEmail = target.email?.toLowerCase();
+    const updated: User = {
+      ...target,
+      ...(fields.role ? { role: fields.role } : {}),
+      ...(fields.familyId ? { familyId: fields.familyId } : {}),
+      email: email === undefined ? target.email : email || undefined
+    };
+    const batch = writeBatch(db);
+    batch.set(doc(db, 'users', username), {
+      role: updated.role,
+      familyId: updated.familyId,
+      ...(email === undefined ? {} : { email: email || deleteField() })
+    }, { merge: true });
+    if (oldEmail && oldEmail !== updated.email?.toLowerCase()) {
+      const old = await getDoc(accessRef(oldEmail));
+      if (old.data()?.username === username) batch.delete(accessRef(oldEmail));
     }
-
-    setUsers(prev => prev.map(u => {
-      if (u.username !== username) return u;
-      const updated = { ...u, ...fields };
-      if (fields.email !== undefined) {
-        updated.authProvider = fields.email ? 'google' : 'test';
-      }
-      return updated;
-    }));
+    if (updated.email) {
+      batch.set(accessRef(updated.email), { username, role: updated.role, familyId: updated.familyId });
+    }
+    if (fields.role === 'owner') batch.set(doc(db, 'families', updated.familyId), { ownerId: username }, { merge: true });
+    try {
+      await batch.commit();
+    } catch (error) {
+      console.error('updateUser failed:', error);
+      throw new Error('שמירה נכשלה: ייתכן שהאימייל תפוס');
+    }
+    setUsers(prev => prev.map(u => u.username === username ? updated : u));
+    if (fields.role === 'owner') {
+      setFamilies(prev => prev.map(f => f.id === updated.familyId ? { ...f, ownerId: username } : f));
+    }
   };
 
   const removeUser = async (username: string) => {
     const target = users.find(u => u.username === username);
-    if (!user || !navigator.onLine || !target || username === 'admin' || target.email?.toLowerCase() === 'yshauser@gmail.com' ||
+    if (!user || !navigator.onLine || !target || username === 'admin' || target.email?.toLowerCase() === SUPER_ADMIN_EMAIL ||
         username === user.username ||
         (user.role !== 'admin' && (user.role !== 'owner' || user.familyId !== target.familyId))) {
       throw new Error('אין הרשאה למחוק משתמש זה');
     }
-    try {
-      // Delete user from Firestore
-      const userRef = doc(db, 'users', username);
-      await deleteDoc(userRef);
-
-      // Update local state
-      const updatedUsers = users.filter(u => u.username !== username);
-      setUsers(updatedUsers);
-    } catch (error) {
-      console.error('Error removing user:', error);
-      throw error;
+    const batch = writeBatch(db);
+    batch.delete(doc(db, 'users', username));
+    if (target.email) {
+      const access = await getDoc(accessRef(target.email));
+      if (access.data()?.username === username) batch.delete(accessRef(target.email));
     }
+    await batch.commit();
+    setUsers(prev => prev.filter(u => u.username !== username));
   };
 
   const setFamilyMedicines = async (familyId: string, medicineIds: string[]) => {
@@ -459,7 +320,7 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
   return (
     <AuthContext.Provider value={{
       user, users, families, kids, kidsLoading, setKids,
-      login, loginWithGoogle, logout, addUser, updateUser, getUserFamily, getCurrentUserFamily, removeUser, setFamilyMedicines,
+      loginWithGoogle, logout, addUser, updateUser, getUserFamily, getCurrentUserFamily, removeUser, setFamilyMedicines,
       setUser
     }}>
       {children}

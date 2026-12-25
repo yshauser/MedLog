@@ -1,7 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { Plus, Minus, X, RotateCw  } from 'lucide-react';
 import {Medicine, MedicineType, TargetAudience, SuspensionEntry, SuspensionMedicine, CapletEntry, CapletMedicine, GranulesEntry, GranulesMedicine, CapsulesEntry, CapsulesMedicine, SuppositoriesEntry, SuppositoriesMedicine, OralDropsEntry, OralDropsMedicine, InhalersEntry, InhalersMedicine, OintmentsEntry, OintmentsMedicine} from '../types';
-import { constrainPoint } from '@fullcalendar/core/internal';
 import { useTranslation } from 'react-i18next';
 import { useAuth } from '../Users/AuthContext';
 
@@ -12,83 +11,14 @@ interface AddMedicineFormProps {
   editingMedicine: Medicine | null;
 }
 
-const createEmptySuspensionEntry = (): SuspensionEntry => ({
-  w_low: 0,
-  dos_low: 0,
-  perDay_low: 0,
-  perDay_high: 0,
-  maxDay: 0,
-  maxDayPerKg: 0
-});
-
-const createEmptyCapletEntry = (): CapletEntry => ({
-  age_low: 0,
-  age_high: undefined,
-  dos_low: 0,
-  dos_high: 0,
-  hoursInterval_low: 0,
-  hoursInterval_high: 0,
-  maxDay: 0
-});
-
-const createEmptyGranulesEntry = (): GranulesEntry => ({
-  age_low: 0,
-  age_high: undefined,
-  dos_low: 0,
-  dos_high: 0,
-  hoursInterval_low: 0,
-  hoursInterval_high: 0,
-  maxDay: 0
-});
-
-const createEmptyCapsulesEntry = (): CapsulesEntry => ({
-  age_low: 0,
-  age_high: undefined,
-  dos_low: 0,
-  dos_high: 0,
-  hoursInterval_low: 0,
-  hoursInterval_high: 0,
-  maxDay: 0
-});
-
-const createEmptySuppositoriesEntry = (): SuppositoriesEntry => ({
-  age_low: 0,
-  age_high: undefined,
-  dos_low: 0,
-  dos_high: 0,
-  hoursInterval_low: 0,
-  hoursInterval_high: 0,
-  maxDay: 0
-});
-
-const createEmptyOralDropsEntry = (): OralDropsEntry => ({
-  w_low: 0,
-  dos_low: 0,
-  perDay_low: 0,
-  perDay_high: 0,
-  maxDay: 0,
-  maxDayPerKg: 0
-});
-
-const createEmptyInhalersEntry = (): InhalersEntry => ({
-  age_low: 0,
-  age_high: undefined,
-  dos_low: 0,
-  dos_high: 0,
-  hoursInterval_low: 0,
-  hoursInterval_high: 0,
-  maxDay: 0
-});
-
-const createEmptyOintmentsEntry = (): OintmentsEntry => ({
-  age_low: 0,
-  age_high: undefined,
-  dos_low: 0,
-  dos_high: 0,
-  hoursInterval_low: 0,
-  hoursInterval_high: 0,
-  maxDay: 0
-});
+const createEmptySuspensionEntry = () => ({}) as SuspensionEntry;
+const createEmptyCapletEntry = () => ({}) as CapletEntry;
+const createEmptyGranulesEntry = () => ({}) as GranulesEntry;
+const createEmptyCapsulesEntry = () => ({}) as CapsulesEntry;
+const createEmptySuppositoriesEntry = () => ({}) as SuppositoriesEntry;
+const createEmptyOralDropsEntry = () => ({}) as OralDropsEntry;
+const createEmptyInhalersEntry = () => ({}) as InhalersEntry;
+const createEmptyOintmentsEntry = () => ({}) as OintmentsEntry;
 
 const createEmptySuspensionMedicine = (id: string): SuspensionMedicine => ({
   id,
@@ -97,7 +27,7 @@ const createEmptySuspensionMedicine = (id: string): SuspensionMedicine => ({
   hebName: '',
   activeIngredient: '',
   activeIngredients: [''],
-  targetAudience: TargetAudience.Kids,
+  targetAudience: 'ילדים',
   prescriptionRequired: 'no',
   concentration: '',
   concentrations: [''],
@@ -111,7 +41,7 @@ const createEmptyCapletMedicine = (id: string): CapletMedicine => ({
   hebName: '',
   activeIngredient: '',
   activeIngredients: [''],
-  targetAudience: TargetAudience.Kids,
+  targetAudience: 'ילדים',
   prescriptionRequired: 'no',
   strength: '',
   entries: [createEmptyCapletEntry()]
@@ -124,7 +54,7 @@ const createEmptyGranulesMedicine = (id: string): GranulesMedicine => ({
   hebName: '',
   activeIngredient: '',
   activeIngredients: [''],
-  targetAudience: TargetAudience.Kids,
+  targetAudience: 'ילדים',
   prescriptionRequired: 'no',
   strength: '',
   entries: [createEmptyGranulesEntry()]
@@ -137,7 +67,7 @@ const createEmptyCapsulesMedicine = (id: string): CapsulesMedicine => ({
   hebName: '',
   activeIngredient: '',
   activeIngredients: [''],
-  targetAudience: TargetAudience.Kids,
+  targetAudience: 'ילדים',
   prescriptionRequired: 'no',
   strength: '',
   entries: [createEmptyCapsulesEntry()]
@@ -150,7 +80,7 @@ const createEmptySuppositoriesMedicine = (id: string): SuppositoriesMedicine => 
   hebName: '',
   activeIngredient: '',
   activeIngredients: [''],
-  targetAudience: TargetAudience.Kids,
+  targetAudience: 'ילדים',
   prescriptionRequired: 'no',
   strength: '',
   entries: [createEmptySuppositoriesEntry()]
@@ -163,7 +93,7 @@ const createEmptyOralDropsMedicine = (id: string): OralDropsMedicine => ({
   hebName: '',
   activeIngredient: '',
   activeIngredients: [''],
-  targetAudience: TargetAudience.Kids,
+  targetAudience: 'ילדים',
   prescriptionRequired: 'no',
   strength: '',
   entries: [createEmptyOralDropsEntry()]
@@ -176,7 +106,7 @@ const createEmptyInhalersMedicine = (id: string): InhalersMedicine => ({
   hebName: '',
   activeIngredient: '',
   activeIngredients: [''],
-  targetAudience: TargetAudience.Kids,
+  targetAudience: 'ילדים',
   prescriptionRequired: 'no',
   strength: '',
   entries: [createEmptyInhalersEntry()]
@@ -189,7 +119,7 @@ const createEmptyOintmentsMedicine = (id: string): OintmentsMedicine => ({
   hebName: '',
   activeIngredient: '',
   activeIngredients: [''],
-  targetAudience: TargetAudience.Kids,
+  targetAudience: 'ילדים',
   prescriptionRequired: 'no',
   strength: '',
   entries: [createEmptyOintmentsEntry()]
@@ -229,8 +159,9 @@ export const AddMedicineForm: React.FC<AddMedicineFormProps> = ({
 
   const handleMedicineTypeChange = (e: React.ChangeEvent<HTMLSelectElement>) => {
     const newType = e.target.value as MedicineType;
-    // Reset form data with appropriate type specific fields
-    setFormData(
+    // Reset the type specific fields, keeping the details already filled in
+    setFormData(previous => {
+      const empty: Medicine =
       newType === MedicineType.Suspension
       ? createEmptySuspensionMedicine(generateId())
       : newType === MedicineType.Caplets
@@ -245,12 +176,14 @@ export const AddMedicineForm: React.FC<AddMedicineFormProps> = ({
       ? createEmptyOralDropsMedicine(generateId())
       : newType === MedicineType.Inhalers
       ? createEmptyInhalersMedicine(generateId())
-      : createEmptyOintmentsMedicine(generateId())
-    );
+      : createEmptyOintmentsMedicine(generateId());
+      const { name, hebName, activeIngredient, activeIngredients, targetAudience, prescriptionRequired, visibility, familyIds } = previous;
+      return { ...empty, name, hebName, activeIngredient, activeIngredients, targetAudience, prescriptionRequired, visibility, familyIds };
+    });
   };
 
   const handleEntryChange = (index: number, field: string, value: string) => {
-    const numValue = parseFloat(value);
+    const numValue = value === '' ? undefined : parseFloat(value);
     setFormData(prev => {
       if (prev.type === MedicineType.Suspension) {
         const medicine = prev as SuspensionMedicine;
@@ -363,7 +296,7 @@ export const AddMedicineForm: React.FC<AddMedicineFormProps> = ({
       setErrorMessage(null);
       await onSave(user?.role === 'owner'
         ? { ...formData, visibility: 'private', familyIds: [user.familyId] }
-        : formData);
+        : { ...formData, visibility: formData.visibility ?? 'public' });
       onReset();
     } catch (error) {
       setErrorMessage(error instanceof Error ? error.message : String(error));
@@ -451,6 +384,7 @@ export const AddMedicineForm: React.FC<AddMedicineFormProps> = ({
             <select
               value={formData.type}
               onChange={handleMedicineTypeChange}
+              disabled={!!editingMedicine}
               className="w-full p-2 border rounded"
             >
               <option value="suspension">{t('addMedicineForm.suspension')}</option>
@@ -592,7 +526,7 @@ export const AddMedicineForm: React.FC<AddMedicineFormProps> = ({
                       <input
                         type="number"
                         placeholder={t('addMedicineForm.weightMin')}
-                        value={formData.entries[index].w_low || ''}
+                        value={formData.entries[index].w_low ?? ''}
                         onChange={(e) => handleEntryChange(index, 'w_low', e.target.value)}
                         className="p-2 border rounded"
                         required
@@ -600,7 +534,7 @@ export const AddMedicineForm: React.FC<AddMedicineFormProps> = ({
                       <input
                         type="number"
                         placeholder={t('addMedicineForm.weightMax')}
-                        value={formData.entries[index].w_high || ''}
+                        value={formData.entries[index].w_high ?? ''}
                         onChange={(e) => handleEntryChange(index, 'w_high', e.target.value)}
                         className="p-2 border rounded"
                       />
@@ -609,7 +543,7 @@ export const AddMedicineForm: React.FC<AddMedicineFormProps> = ({
                       <input
                         type="number"
                         placeholder={t(formData.type === 'oralDrops' ? 'addMedicineForm.dosageDrops' : 'addMedicineForm.dosageMl')}
-                        value={(formData.entries[index] as SuspensionEntry).dos_low || ''}
+                        value={(formData.entries[index] as SuspensionEntry).dos_low ?? ''}
                         onChange={(e) => handleEntryChange(index, 'dos_low', e.target.value)}
                         className="p-2 border rounded"
                         required
@@ -617,7 +551,7 @@ export const AddMedicineForm: React.FC<AddMedicineFormProps> = ({
                       <input
                         type="number"
                         placeholder={t(formData.type === 'oralDrops' ? 'addMedicineForm.dosageDropsMax' : 'addMedicineForm.dosageMlMax')}
-                        value={(formData.entries[index] as SuspensionEntry).dos_high || ''}
+                        value={(formData.entries[index] as SuspensionEntry).dos_high ?? ''}
                         onChange={(e) => handleEntryChange(index, 'dos_high', e.target.value)}
                         className="p-2 border rounded"
                       />
@@ -625,7 +559,7 @@ export const AddMedicineForm: React.FC<AddMedicineFormProps> = ({
                         <input
                           type="number"
                           placeholder={t('addMedicineForm.timesMin')}
-                          value={formData.entries[index].perDay_low || ''}
+                          value={formData.entries[index].perDay_low ?? ''}
                           onChange={(e) => handleEntryChange(index, 'perDay_low', e.target.value)}
                           className="p-2 border rounded"
                           required
@@ -633,7 +567,7 @@ export const AddMedicineForm: React.FC<AddMedicineFormProps> = ({
                         <input
                           type="number"
                           placeholder={t('addMedicineForm.timesMax')}
-                          value={formData.entries[index].perDay_high || ''}
+                          value={formData.entries[index].perDay_high ?? ''}
                           onChange={(e) => handleEntryChange(index, 'perDay_high', e.target.value)}
                           className="p-2 border rounded"
                           required
@@ -660,7 +594,7 @@ export const AddMedicineForm: React.FC<AddMedicineFormProps> = ({
                         </div>
                         {((formData.entries[index] as SuspensionEntry).formulaX || (formData.entries[index] as SuspensionEntry).formulaY) ? (
                           <p className="text-sm text-emerald-700 font-medium">
-                            {t('addMedicineForm.formulaPreview')}: {(formData.entries[index] as SuspensionEntry).formulaX ?? '?'} {formData.type === 'oralDrops' ? 'טיפות' : 'מ"ל'} ל-{(formData.entries[index] as SuspensionEntry).formulaY ?? '?'} ק"ג ליום
+                            {t('addMedicineForm.formulaPreview')}: {(formData.entries[index] as SuspensionEntry).formulaX ?? '?'} {formData.type === 'oralDrops' ? 'טיפות' : 'מ"ל'} ל-{(formData.entries[index] as SuspensionEntry).formulaY ?? '?'} ק&quot;ג ליום
                           </p>
                         ) : null}
                         <button type="button" onClick={() => setFormData(prev => {
@@ -690,7 +624,7 @@ export const AddMedicineForm: React.FC<AddMedicineFormProps> = ({
                       <input
                         type="number"
                         placeholder={t('addMedicineForm.ageMin')}
-                        value={formData.entries[index].age_low || ''}
+                        value={formData.entries[index].age_low ?? ''}
                         onChange={(e) => handleEntryChange(index, 'age_low', e.target.value)}
                         className="p-2 border rounded"
                         required
@@ -698,7 +632,7 @@ export const AddMedicineForm: React.FC<AddMedicineFormProps> = ({
                       <input
                         type="number"
                         placeholder={t('addMedicineForm.ageMax')}
-                        value={formData.entries[index].age_high || ''}
+                        value={formData.entries[index].age_high ?? ''}
                         onChange={(e) => handleEntryChange(index, 'age_high', e.target.value)}
                         className="p-2 border rounded"
                       />
@@ -708,7 +642,7 @@ export const AddMedicineForm: React.FC<AddMedicineFormProps> = ({
                         <input
                           type="number"
                           placeholder={t('addMedicineForm.dosageMin')}
-                          value={formData.entries[index].dos_low || ''}
+                          value={formData.entries[index].dos_low ?? ''}
                           onChange={(e) => handleEntryChange(index, 'dos_low', e.target.value)}
                           className="p-2 border rounded"
                           required
@@ -716,7 +650,7 @@ export const AddMedicineForm: React.FC<AddMedicineFormProps> = ({
                         <input
                           type="number"
                           placeholder={t('addMedicineForm.dosageMax')}
-                          value={formData.entries[index].dos_high || ''}
+                          value={formData.entries[index].dos_high ?? ''}
                           onChange={(e) => handleEntryChange(index, 'dos_high', e.target.value)}
                           className="p-2 border rounded"
                           required
@@ -725,7 +659,7 @@ export const AddMedicineForm: React.FC<AddMedicineFormProps> = ({
                       <input
                         type="number"
                         placeholder={t('addMedicineForm.maxPerDay')}
-                        value={entry.maxDay || ''}
+                        value={entry.maxDay ?? ''}
                         onChange={(e) => handleEntryChange(index, 'maxDay', e.target.value)}
                         className="p-2 border rounded"
                         required
@@ -735,7 +669,7 @@ export const AddMedicineForm: React.FC<AddMedicineFormProps> = ({
                       <input
                         type="number"
                         placeholder={t('addMedicineForm.hoursMin')}
-                        value={formData.entries[index].hoursInterval_low || ''}
+                        value={formData.entries[index].hoursInterval_low ?? ''}
                         onChange={(e) => handleEntryChange(index, 'hoursInterval_low', e.target.value)}
                         className="p-2 border rounded"
                         required
@@ -743,7 +677,7 @@ export const AddMedicineForm: React.FC<AddMedicineFormProps> = ({
                       <input
                         type="number"
                         placeholder={t('addMedicineForm.hoursMax')}
-                        value={formData.entries[index].hoursInterval_high || ''}
+                        value={formData.entries[index].hoursInterval_high ?? ''}
                         onChange={(e) => handleEntryChange(index, 'hoursInterval_high', e.target.value)}
                         className="p-2 border rounded"
                         required

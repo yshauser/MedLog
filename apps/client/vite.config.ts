@@ -62,6 +62,19 @@ export default defineConfig({
       },
     }),
   ],
+  build: {
+    rollupOptions: {
+      output: {
+        manualChunks: id => {
+          if (!id.includes('node_modules')) return;
+          if (/[\\/]@firebase[\\/]firestore[\\/]/.test(id)) return 'firestore';
+          if (/[\\/](@firebase|firebase)[\\/]/.test(id)) return 'firebase';
+          if (/[\\/]@fullcalendar[\\/]|[\\/]preact[\\/]/.test(id)) return 'calendar';
+          if (/[\\/](react|react-dom|scheduler|react-router|react-router-dom)[\\/]/.test(id)) return 'react';
+        }
+      }
+    }
+  },
   resolve: {
     alias: {
       '@': '/src',

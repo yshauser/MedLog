@@ -1,7 +1,6 @@
 import React, { useState, useMemo, useEffect } from 'react';
 import { Trash2, Edit2, CheckCircle, XCircle, ArrowUpDown, Download, Upload, Save, FileX } from 'lucide-react';
 import { LogManager } from '../services/logManager';
-import { KidManager } from '../services/kidManager';
 import { LogEntry } from '../types';
 import DatePicker from 'react-datepicker';
 import "react-datepicker/dist/react-datepicker.css";
@@ -18,7 +17,7 @@ interface LogPageProps {
 export const LogPage: React.FC<LogPageProps> = ({ logData, setLogData }) => {
   const { t } = useTranslation();
   const { isOnline } = useNetworkStatus();
-  const { user, getCurrentUserFamily } = useAuth();
+  const { user } = useAuth();
   const [filters, setFilters] = useState({ date: '', name: '' });
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editedEntry, setEditedEntry] = useState<LogEntry | null>(null);
@@ -31,33 +30,16 @@ export const LogPage: React.FC<LogPageProps> = ({ logData, setLogData }) => {
     const fetchLogs = async () => {
       const isAdminFamilyMember = user?.role === 'admin';
 
-      // Determine which kid names this user is allowed to see
-      let allowedKidNames: Set<string> | null = null;
-      if (!isAdminFamilyMember) {
-        const userFamily = getCurrentUserFamily();
-        const familyKids = userFamily
-          ? await KidManager.loadKidsByFamily(userFamily.id)
-          : [];
-        allowedKidNames = new Set(familyKids.map(k => k.name));
-      }
-
-      const loadedLogs = await LogManager.loadLogs();
-
-      // Filter by family if not admin-family
-      const familyFilteredLogs = allowedKidNames
-        ? loadedLogs.filter(log => log.familyId
-          ? log.familyId === user?.familyId
-          : !!log.kidName && allowedKidNames!.has(log.kidName))
-        : loadedLogs;
+      const loadedLogs = await LogManager.loadLogs(isAdminFamilyMember ? undefined : user?.familyId);
 
       // Merge: keep any local entries not yet in the server/cache result
       // (entries added offline that haven't synced yet)
       setLogData(prev => {
-        const serverIds = new Set(familyFilteredLogs.map(l => l.id));
+        const serverIds = new Set(loadedLogs.map(l => l.id));
         const localOnly = prev.filter(l => !serverIds.has(l.id) &&
-          (isAdminFamilyMember || (l.familyId ? l.familyId === user?.familyId : allowedKidNames?.has(l.kidName))));
+          (isAdminFamilyMember || l.familyId === user?.familyId));
 
-        const merged = [...familyFilteredLogs, ...localOnly];
+        const merged = [...loadedLogs, ...localOnly];
         return filterLogsByDate(merged, isOnline ? loadOption : 'week');
       });
       
@@ -106,8 +88,8 @@ export const LogPage: React.FC<LogPageProps> = ({ logData, setLogData }) => {
 
   // delete entry from table in page
   const handleDelete = (id: string) => {
-      console.log ('Log delete', {logData});
-      LogManager.deleteLog(id);
+      if (!window.confirm('למחוק את הרשומה? לא ניתן לשחזר אותה.')) return;
+      LogManager.deleteLog(id).catch(error => console.error('Error deleting log:', error));
       setLogData(prevData =>prevData.filter(entry => entry.id !== id));
       
   };

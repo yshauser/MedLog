@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { TaskManager, calculateRemainingDays } from '../services/TaskManager';
+import { TaskManager, calculateRemainingDays, filterTakesHistory, validateTask } from '../services/TaskManager';
 import { addTask, updateTask as updateTaskDoc, deleteTask as deleteTaskDoc } from '../services/firestoreService';
 import {timeAndDateFormatter} from '../services/uiUtils';
 import { TaskEntry, Kid } from '../types';
@@ -8,7 +8,7 @@ import AddScheduledTaskForm from '../Forms/AddScheduledTaskForm';
 import { CalendarCheck, ChevronDown, ChevronUp, Pencil, Trash } from 'lucide-react';
 import { useAuth } from '../Users/AuthContext';
 import { KidManager } from '../services/kidManager';
-import { shouldRemind } from '../services/taskReminders';
+import { ADMIN_FAMILY_ID } from '../constants';
 
 const initialFormData = {
   taskUser: '',
@@ -53,28 +53,12 @@ const ScheduledPage = () => {
   const [remindersEnabled, setRemindersEnabled] = useState(
     () => typeof Notification !== 'undefined' && Notification.permission === 'granted'
   );
-
-  useEffect(() => {
-    if (!remindersEnabled || typeof Notification === 'undefined') return;
-    const check = () => {
-      const now = new Date();
-      tasks.filter(task => task.familyId === user?.familyId && shouldRemind(task, now))
-        .forEach(task => {
-          const key = `medlog:reminder:${task.id}:${now.toDateString()}`;
-          if (sessionStorage.getItem(key)) return;
-          sessionStorage.setItem(key, '1');
-          new Notification(`זמן לטיפול של ${task.taskUser}`, {
-            body: `${task.taskLabel} · ${task.medicine}`
-          });
-        });
-    };
-    check();
-    const timer = setInterval(check, 30_000);
-    return () => clearInterval(timer);
-  }, [remindersEnabled, tasks, user?.familyId]);
+  const [formError, setFormError] = useState('');
 
   const handleEditTask = (task: TaskEntry) => {
     setTaskToEdit(task);
+    setIsEditMode(true);
+    setFormError('');
     if (!task.doseUnits){task.doseUnits = ''}
     if (!task.withFood){task.withFood = 'לא משנה'}
     if (!task.comment){task.comment = ''}
@@ -159,19 +143,23 @@ const ScheduledPage = () => {
   };
 
   const handleSubmit = async () => {
+    const problem = validateTask(formData);
+    setFormError(problem ?? '');
+    if (problem) return;
     const startDate = new Date (timeAndDateFormatter.formatDateForCalc(formData.taskStartDate));
     const endDate = new Date(startDate);
     endDate.setDate(startDate.getDate() + formData.taskDays-1);
      console.log ('handle submit', {startDate, endDate}, formData.taskDays)
-    const familyId = user?.familyId || '';
+    // The task belongs to the kid's family, which for an admin is not their own.
+    const kid = kids.find(k => k.name === formData.taskUser &&
+      (!taskToEdit?.familyId || k.familyId === taskToEdit.familyId));
+    const familyId = kid?.familyId || taskToEdit?.familyId || user?.familyId || '';
     if (taskToEdit) {
-      const filteredTakesHistory = (taskToEdit.takesHistory || []).filter(record => {
-        const d = new Date(record.date);
-        return d >= startDate && d <= endDate;
-      });
+      const filteredTakesHistory = filterTakesHistory(taskToEdit.takesHistory || [], startDate, endDate);
       const updatedTask: TaskEntry = {
         ...formData,
-        familyId: taskToEdit.familyId || familyId,
+        familyId,
+        ...(kid ? { kidId: kid.id } : {}),
         id: taskToEdit.id,
         taskStartDate: timeAndDateFormatter.formatDateForUI(startDate.toString()),
         taskEndDate: timeAndDateFormatter.formatDateForUI(endDate.toString()),
@@ -185,6 +173,7 @@ const ScheduledPage = () => {
       const newTask: TaskEntry = {
         id: Date.now().toString(),
         familyId,
+        ...(kid ? { kidId: kid.id } : {}),
         ...formData,
         taskStartDate: timeAndDateFormatter.formatDateForUI(startDate.toString()),
         taskEndDate: timeAndDateFormatter.formatDateForUI(endDate.toString())
@@ -199,6 +188,8 @@ const ScheduledPage = () => {
   const handleClose = () => {
     setIsFormOpen(false);
     setTaskToEdit(undefined);
+    setIsEditMode(false);
+    setFormError('');
     setFormData(initialFormData);
   };
 
@@ -274,13 +265,14 @@ const ScheduledPage = () => {
             const permission = await Notification.requestPermission();
             setRemindersEnabled(permission === 'granted');
           }}>
-          {remindersEnabled ? 'התראות פעילות בזמן שהאפליקציה פתוחה' : 'הפעל התראות למשימות מתוזמנות'}
+          {remindersEnabled ? 'התראות פעילות כשהאפליקציה פתוחה' : 'הפעל התראות למשימות מתוזמנות'}
         </button>
       )}
 
       <AddScheduledTaskForm
         isOpen={isFormOpen}
         isEditMode={isEditMode}
+        error={formError}
         formData={formData}
         kids={kids}
         onClose={handleClose}
@@ -326,7 +318,7 @@ const ScheduledPage = () => {
 
         {/* Tasks Count */}
         <div className="text-sm text-gray-500 mb-2">
-          סה"כ מוצגות {filteredTasks.length} משימות 
+          סה&quot;כ מוצגות {filteredTasks.length} משימות 
         </div>
 
 

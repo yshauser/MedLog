@@ -6,6 +6,7 @@ import UserFormDialog from '../../components/UserFormDialog';
 import RegistrationReview from '../../components/RegistrationReview';
 import { migrateLegacyAccess } from '../../migration/migrateLegacyAccess';
 import { useNetworkStatus } from '../../hooks/useNetworkStatus';
+import { SUPER_ADMIN_EMAIL } from '../../constants';
 
 type TabType = 'users' | 'registrations';
 
@@ -68,16 +69,17 @@ export const UserManagement = () => {
   return (
     <div className="p-3">
       <h1 className="text-xl mb-4">ניהול משתמשים</h1>
-      {user.email?.toLowerCase() === 'yshauser@gmail.com' && (
+      {user.email?.toLowerCase() === SUPER_ADMIN_EMAIL && (
         <div className="surface-card mb-5 text-sm">
           <p className="font-bold mb-2">התאמת נתונים קיימים</p>
-          <p className="text-slate-600 mb-3">מוסיף שיוך משפחתי ליומנים שניתן לזהות בוודאות, ומסמן תרופות ישנות כציבוריות. לא מוחק רשומות.</p>
+          <p className="text-slate-600 mb-3">יוצר הרשאות התחברות למשתמשים קיימים, משייך יומנים, משימות ושיוכי שמרטפים, ומסמן תרופות ישנות כציבוריות. לא מוחק רשומות.</p>
           <button type="button" disabled={!isOnline}
             onClick={async () => {
               setMigrationMessage('מתבצעת התאמה...');
               try {
-                const { migrated, unresolvedLogs } = await migrateLegacyAccess();
-                setMigrationMessage(`עודכנו ${migrated} רשומות. ${unresolvedLogs} רשומות יומן עמומות נותרו ללא שיוך.`);
+                const { migrated, unresolvedLogs, unresolvedTasks, conflictingEmails } = await migrateLegacyAccess();
+                setMigrationMessage(`עודכנו ${migrated} רשומות. ללא שיוך: ${unresolvedLogs} יומנים, ${unresolvedTasks} משימות.` +
+                  (conflictingEmails.length ? ` אימיילים כפולים לבדיקה: ${conflictingEmails.join(', ')}` : ''));
               } catch (e) { setMigrationMessage(`ההתאמה נכשלה: ${String(e)}`); }
             }}
             className="bg-emerald-600 text-white px-4 py-2 rounded-xl disabled:opacity-50">התאם נתונים</button>

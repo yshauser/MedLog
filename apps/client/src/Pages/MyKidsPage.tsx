@@ -2,11 +2,11 @@ import { useEffect, useState } from 'react';
 import { useAuth } from '../Users/AuthContext';
 import { BabysitterAssignment, Kid, LogEntry, TaskEntry } from '../types';
 import { getBabysitterAssignments, isAssignmentActive, logBabysitterActivity } from '../services/babysitterManager';
-import { getKids, getTasks, updateTask } from '../services/firestoreService';
+import { getDocument, updateTask } from '../services/firestoreService';
 import { MedicineManager } from '../services/medicineManager';
 import { MedicineDialog } from '../components/MedicineDialog';
 import { timeAndDateFormatter } from '../services/uiUtils';
-import { calculateAge } from '../services/kidManager';
+import { calculateAge, formatAge } from '../services/kidManager';
 
 export const MyKidsPage = () => {
   const { user } = useAuth();
@@ -22,9 +22,16 @@ export const MyKidsPage = () => {
 
   const refresh = async () => {
     if (!user?.email) return;
-    const [a, k, t] = await Promise.all([
-      getBabysitterAssignments(user.email), getKids(), getTasks()
+    const a = await getBabysitterAssignments(user.email);
+    // Only the documents that were shared are readable, so fetch them one by one.
+    const fetchAll = async <T,>(name: string, ids: string[]) =>
+      (await Promise.all([...new Set(ids)].map(id => getDocument<T>(name, id).catch(() => undefined))))
+        .filter(Boolean) as T[];
+    const [k, t] = await Promise.all([
+      fetchAll<Kid>('kids', a.map(item => item.kidId)),
+      fetchAll<TaskEntry>('tasks', a.flatMap(item => item.allowedTaskIds))
     ]);
+    MedicineManager.include(a.flatMap(item => item.privateMedicines ?? []));
     setAssignments(a); setKids(k); setTasks(t);
     if (selected && !a.some(item => item.id === selected.id)) {
       setSelected(null); setMedicineOpen(false);
@@ -63,7 +70,7 @@ export const MyKidsPage = () => {
         throw new Error('המשימה אינה בתוקף');
       }
       const now = new Date();
-      const date = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+      const date = timeAndDateFormatter.toDateKey(now);
       const history = [...(task.takesHistory ?? [])];
       const dayIndex = history.findIndex(item => item.date === date);
       const takes = dayIndex < 0 ? Array(task.timesPerDay).fill(false) : [...history[dayIndex].takes];
@@ -113,13 +120,13 @@ export const MyKidsPage = () => {
         <h2 className="font-bold text-xl">{selected.kidName}</h2>
         <button onClick={() => setSelected(null)} aria-label="סגור">×</button>
       </div>
-      <p className="text-sm text-slate-600">גיל: {selectedAge ?? '—'} · משקל: {selectedKid?.weight ?? '—'} ק״ג</p>
+      <p className="text-sm text-slate-600">גיל: {selectedAge === undefined ? '—' : formatAge(selectedAge)} · משקל: {selectedKid?.weight ?? '—'} ק״ג</p>
       <p className="text-sm">תרופות: {selected.allowedMedicines.map(id =>
         MedicineManager.getMedicineGroups().find(g => g.data[0].id === id)?.name ?? id).join(', ') || 'לא הוגדרו'}</p>
       <h3 className="font-semibold">נטילות להיום</h3>
       {assignedTasks.map(task => {
         const now = new Date();
-        const date = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+        const date = timeAndDateFormatter.toDateKey(now);
         const recorded = task.takesHistory?.find(day => day.date === date)?.takes ?? [];
         return <div key={task.id} className="rounded-xl bg-emerald-50 p-3">
           <p className="font-semibold mb-2">{task.taskLabel} · {task.medicine}</p>
@@ -134,7 +141,7 @@ export const MyKidsPage = () => {
       <button type="button" onClick={() => setMedicineOpen(true)} disabled={!selected.allowedMedicines.length}
         className="bg-emerald-600 text-white rounded-xl px-5 py-3 disabled:opacity-50">תיעוד מתן תרופה / חום</button>
       <MedicineDialog isOpen={medicineOpen} onClose={() => setMedicineOpen(false)}
-        kidName={selected.kidName} kidWeight={selectedKid?.weight} kidAge={selectedAge}
+        kidName={selected.kidName} kidId={selected.kidId} kidWeight={selectedKid?.weight} kidAge={selectedAge}
         logData={logData} setLogData={setLogData}
         allowedMedicines={selected.allowedMedicines} performedByRole="babysitter" familyId={selected.familyId}
         beforeSave={async medicineName => {

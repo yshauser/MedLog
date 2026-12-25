@@ -3,6 +3,7 @@ import React, { useState } from 'react';
 import { MedicineDialog } from '../components/MedicineDialog';
 import { LogEntry, Kid } from '../types';
 import { useAuth } from '../Users/AuthContext';
+import { formatAge } from '../services/kidManager';
 import { useTranslation } from 'react-i18next';
 import {useNavigate} from 'react-router-dom';
 import { ArrowLeft, CalendarDays, Plus, Thermometer } from 'lucide-react';
@@ -89,7 +90,7 @@ export const HomePage: React.FC<HomePageProps> = ({ logData, setLogData }) => {
               >
                 <span className="w-12 h-12 shrink-0 rounded-2xl bg-emerald-100 text-emerald-800 flex items-center justify-center text-xl font-extrabold">{kid.name.charAt(0)}</span>
                 <span className="flex-1"><strong className="block text-lg">{kid.name}</strong>
-                  <span className="text-xs text-slate-500">{kid.age !== undefined ? `גיל ${kid.age}` : 'תיעוד טיפול'}{kid.weight ? ` · ${kid.weight} ק״ג` : ''}</span>
+                  <span className="text-xs text-slate-500">{kid.age !== undefined ? `גיל ${formatAge(kid.age)}` : 'תיעוד טיפול'}{kid.weight ? ` · ${kid.weight} ק״ג` : ''}</span>
                 </span>
                 <ArrowLeft size={18} className="text-emerald-600 group-hover:-translate-x-1 transition-transform" />
               </button>
@@ -103,7 +104,7 @@ export const HomePage: React.FC<HomePageProps> = ({ logData, setLogData }) => {
       >
         {t('home.logMedicine')}
       </button> */}
-      {filteredKids.length == 0 && (
+      {filteredKids.length == 0 && !kidsLoading && (user?.role === 'admin' || user?.role === 'owner') && (
         <button 
           onClick={() => navigate('/kids', { state: { openAddForm: true } })}
           className="mt-4 w-full surface-card flex items-center justify-center gap-2 font-semibold text-emerald-800"
@@ -122,6 +123,8 @@ export const HomePage: React.FC<HomePageProps> = ({ logData, setLogData }) => {
           setSelectedKid(null);
         }}
         kidName={selectedKid?.name ?? ''}
+        kidId={selectedKid?.id}
+        familyId={selectedKid?.familyId}
         kidWeight={selectedKid?.weight ?? undefined}
         kidAge={selectedKid?.age ?? undefined}
         kidFavoriteMedicine = {selectedKid?.favoriteMedicine ?? undefined}

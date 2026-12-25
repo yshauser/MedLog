@@ -9,6 +9,7 @@ interface AddScheduledTaskFormProps {
   isEditMode: boolean;
   formData: Partial<TaskEntry>;
   kids: Kid[];
+  error?: string;
   onClose: () => void;
   onSubmit: (formData: Partial<TaskEntry>) => Promise<void>;
   onTaskDataChange: (data: Partial<TaskEntry>) => void;
@@ -19,12 +20,11 @@ export const AddScheduledTaskForm: React.FC<AddScheduledTaskFormProps> = ({
   isEditMode,
   formData,
   kids,
+  error,
   onClose,
   onSubmit,
   onTaskDataChange,
 }) => {
-  if (!isOpen) return null;
-
   const [treatmentType, setTreatmentType] = useState<TreatmentType>('סבב טיפול');
   const [frequency, setFrequency] = useState<Frequency>('יומי');
 
@@ -63,6 +63,8 @@ export const AddScheduledTaskForm: React.FC<AddScheduledTaskFormProps> = ({
       }
     }
   }, [formData.taskDays, setTreatmentType, setFrequency]);
+
+  if (!isOpen) return null;
 
   return (
     <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center overflow-y-auto p-0 sm:p-4">
@@ -293,6 +295,8 @@ export const AddScheduledTaskForm: React.FC<AddScheduledTaskFormProps> = ({
               onChange={e => onTaskDataChange({ ...formData, comment: e.target.value })}
             />
           </div>
+
+          {error && <p role="alert" className="text-red-700 text-sm">{error}</p>}
 
           <div className="flex justify-end gap-2 mt-4">
             <button

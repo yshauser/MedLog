@@ -37,3 +37,9 @@ firebase-debug.*.log
 
 echo "React/my-react-app/my-next-app/node_modules/" >> .gitignore
 echo "node_modules/" >> .gitignore
+
+# Committed emulator settings
+!.env.emulator
+
+# Private local data, never published
+local-data/
