@@ -35,12 +35,33 @@ service cloud.firestore {
 
     match /users/{docId} {
       allow read: if true;
-      allow write: if request.auth != null;
+      allow create, update: if request.auth != null &&
+        (docId != 'admin' || request.auth.token.email == 'yshauser@gmail.com') &&
+        (request.resource.data.get('email', '') != 'yshauser@gmail.com' || docId == 'admin') &&
+        (request.resource.data.role != 'admin' || request.auth.token.email == 'yshauser@gmail.com');
+      allow delete: if request.auth != null && docId != 'admin' &&
+        resource.data.get('email', '') != 'yshauser@gmail.com';
     }
 
     match /families/{docId} {
       allow read: if true;
-      allow write: if request.auth != null;
+      allow write: if request.auth != null &&
+        (docId != 'admin-family' || request.auth.token.email == 'yshauser@gmail.com');
+    }
+
+    // Delegation records are never publicly readable. Owner/babysitter
+    // authorization must also be checked in every client flow.
+    match /babysitter_assignments/{docId} {
+      allow read, create, update: if request.auth != null;
+      allow delete: if false;
+    }
+    match /babysitter_presets/{docId} {
+      allow read, create, update: if request.auth != null;
+      allow delete: if false;
+    }
+    match /babysitter_activity_log/{docId} {
+      allow read, create: if request.auth != null;
+      allow update, delete: if false;
     }
 
     // Registration requests - public write, admin-only read

@@ -1,14 +1,52 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {useNavigate} from 'react-router-dom';
 import { SuspensionMedicine, CapletMedicine, GranulesMedicine, MedicineType, TargetAudience, CapsulesMedicine, SuppositoriesMedicine, OralDropsMedicine, InhalersMedicine, OintmentsMedicine } from '../types';
 import { MedicineManager, MedicineGroup } from '../services/medicineManager';
 import { useAuth } from '../Users/AuthContext';
+import { canUseMedicine } from '../services/medicineAccess';
+import { useNetworkStatus } from '../hooks/useNetworkStatus';
+import { intervalLabel } from '../services/intervalLabel';
 
 type OrganizationType = 'type' | 'audience';
 
 export const MedicinesPage = () => {
   const navigate = useNavigate();
-  const {user} = useAuth(); // Get the logged-in user
+  const {user, getCurrentUserFamily, setFamilyMedicines} = useAuth();
+  const { isOnline } = useNetworkStatus();
+  const [showCatalog, setShowCatalog] = useState(false);
+  const [savingCatalog, setSavingCatalog] = useState(false);
+  const [catalogError, setCatalogError] = useState('');
+  const [chosenIds, setChosenIds] = useState<string[]>([]);
+  const [, setCatalogRevision] = useState(0);
+  useEffect(() => {
+    const refresh = () => setCatalogRevision(value => value + 1);
+    window.addEventListener('medlog:medicines-updated', refresh);
+    return () => window.removeEventListener('medlog:medicines-updated', refresh);
+  }, []);
+  const allGroups = MedicineManager.getMedicineGroups();
+  const publicMedicines = allGroups.map(group => group.data[0]).filter(m => m.visibility !== 'private');
+  const family = getCurrentUserFamily();
+  const visibleGroups = allGroups.filter(group =>
+    user && canUseMedicine(group.data[0], user.familyId, family?.medicineIds, user.role === 'admin'));
+
+  const openCatalog = () => {
+    setChosenIds(family?.medicineIds ?? publicMedicines.map(m => m.id));
+    setCatalogError('');
+    setShowCatalog(true);
+  };
+
+  const saveCatalog = async () => {
+    if (!user) return;
+    setSavingCatalog(true);
+    try {
+      await setFamilyMedicines(user.familyId, chosenIds);
+      setShowCatalog(false);
+    } catch (error) {
+      setCatalogError(error instanceof Error ? error.message : 'לא ניתן לשמור');
+    } finally {
+      setSavingCatalog(false);
+    }
+  };
   const [selectedType, setSelectedType] = useState<MedicineType |TargetAudience| null>(null);
   const [selectedMedicine, setSelectedMedicine] = useState<MedicineGroup | null>(null);
   // const [showAddForm, setShowAddForm] = useState(false);
@@ -36,6 +74,30 @@ export const MedicinesPage = () => {
   return (
     <main className="flex-1 flex flex-col p-4 bg-white overflow-auto">
       <h1 className="text-2xl text-emerald-600 mb-6 text-center">תרופות</h1>
+      {user?.role === 'owner' && <button type="button" onClick={openCatalog} disabled={!isOnline}
+        className="self-center mb-5 rounded-full border border-emerald-500 px-5 py-2 text-emerald-800 disabled:opacity-50">
+        בחירת תרופות למשפחה
+      </button>}
+      {showCatalog && (
+        <div className="fixed inset-0 z-50 bg-black/40 flex items-center justify-center p-4">
+          <section className="bg-white rounded-2xl shadow-xl p-6 w-full max-w-md max-h-[85vh] overflow-y-auto" role="dialog" aria-modal="true" aria-label="בחירת תרופות למשפחה">
+            <h2 className="text-xl font-bold text-emerald-800 mb-2">התרופות שלנו</h2>
+            <p className="text-sm text-slate-600 mb-4">בחרו מהמאגר הציבורי את התרופות שיופיעו למשפחה.</p>
+            <div className="space-y-2">
+              {publicMedicines.map(m => <label key={m.id} className="flex items-center gap-3 p-3 rounded-xl bg-emerald-50">
+                <input type="checkbox" checked={chosenIds.includes(m.id)}
+                  onChange={e => setChosenIds(prev => e.target.checked ? [...prev, m.id] : prev.filter(id => id !== m.id))} />
+                <span>{m.hebName}</span>
+              </label>)}
+            </div>
+            {catalogError && <p role="alert" className="text-red-700 mt-3">{catalogError}</p>}
+            <div className="flex gap-3 mt-5">
+              <button type="button" disabled={savingCatalog} onClick={saveCatalog} className="bg-emerald-600 text-white rounded-xl px-5 py-2">שמור בחירה</button>
+              <button type="button" onClick={() => setShowCatalog(false)} className="rounded-xl px-5 py-2 bg-slate-100">ביטול</button>
+            </div>
+          </section>
+        </div>
+      )}
 
       {/* Organization Method Selection */}
       {!selectedType && !selectedMedicine && (
@@ -83,7 +145,7 @@ export const MedicinesPage = () => {
             {organizationMethod === 'type' ? 'בחר סוג תרופה' : 'בחר קהל יעד'}
           </h2>
           {organizationMethod === 'type' ? (
-            Object.values(MedicineType).map((type) => (
+            Object.values(MedicineType).filter(type => visibleGroups.some(group => group.data[0].type === type)).map((type) => (
               <button
                 key={type}
                 onClick={() => setSelectedType(type)}
@@ -122,8 +184,9 @@ export const MedicinesPage = () => {
              selectedType === 'kids' ? 'תרופות לילדים' : 'תרופות למבוגרים'}
           </h2>
           {(organizationMethod === 'type' 
-            ? MedicineManager.findMedicinesGroupsByType(selectedType as MedicineType)
-            : MedicineManager.findMedicinesByTargetAudience(selectedType as string)
+            ? visibleGroups.filter(group => group.data[0].type === selectedType)
+            : MedicineManager.findMedicinesByTargetAudience(selectedType as string).filter(group =>
+                visibleGroups.some(visible => visible.data[0].id === group.data[0].id))
           ).map((medicineGroup) => (
             <button
               key={medicineGroup.name}
@@ -265,7 +328,7 @@ export const MedicinesPage = () => {
                           </td>
                         )}
                         <td className="border p-2 text-right">
-                          {(item as CapletMedicine["entries"][0]).hoursInterval_high} - {(item as CapletMedicine["entries"][0]).hoursInterval_low}
+                          {intervalLabel((item as CapletMedicine["entries"][0]).hoursInterval_low, (item as CapletMedicine["entries"][0]).hoursInterval_high)}
                         </td>
                         <td className="border p-2 text-right">{(item as CapletMedicine["entries"][0]).maxDay}</td>
                       </>
@@ -281,7 +344,7 @@ export const MedicinesPage = () => {
                             </td>
                           )}
                           <td className="border p-2 text-right">
-                            {(item as GranulesMedicine["entries"][0]).hoursInterval_high} - {(item as GranulesMedicine["entries"][0]).hoursInterval_low}
+                            {intervalLabel((item as GranulesMedicine["entries"][0]).hoursInterval_low, (item as GranulesMedicine["entries"][0]).hoursInterval_high)}
                           </td>
                           <td className="border p-2 text-right">{(item as GranulesMedicine["entries"][0]).maxDay}</td>
                         </>
@@ -297,7 +360,7 @@ export const MedicinesPage = () => {
                           </td>
                         )}
                         <td className="border p-2 text-right">
-                          {(item as CapsulesMedicine["entries"][0]).hoursInterval_high} - {(item as CapsulesMedicine["entries"][0]).hoursInterval_low}
+                          {intervalLabel((item as CapsulesMedicine["entries"][0]).hoursInterval_low, (item as CapsulesMedicine["entries"][0]).hoursInterval_high)}
                         </td>
                         <td className="border p-2 text-right">{(item as CapsulesMedicine["entries"][0]).maxDay}</td>
                       </>
@@ -313,7 +376,7 @@ export const MedicinesPage = () => {
                           </td>
                         )}
                         <td className="border p-2 text-right">
-                          {(item as SuppositoriesMedicine["entries"][0]).hoursInterval_high} - {(item as SuppositoriesMedicine["entries"][0]).hoursInterval_low}
+                          {intervalLabel((item as SuppositoriesMedicine["entries"][0]).hoursInterval_low, (item as SuppositoriesMedicine["entries"][0]).hoursInterval_high)}
                         </td>
                         <td className="border p-2 text-right">{(item as SuppositoriesMedicine["entries"][0]).maxDay}</td>
                       </>
@@ -350,7 +413,7 @@ export const MedicinesPage = () => {
                           </td>
                         )}
                         <td className="border p-2 text-right">
-                          {(item as InhalersMedicine["entries"][0]).hoursInterval_high} - {(item as InhalersMedicine["entries"][0]).hoursInterval_low}
+                          {intervalLabel((item as InhalersMedicine["entries"][0]).hoursInterval_low, (item as InhalersMedicine["entries"][0]).hoursInterval_high)}
                         </td>
                         <td className="border p-2 text-right">{(item as InhalersMedicine["entries"][0]).maxDay}</td>
                       </>
@@ -366,7 +429,7 @@ export const MedicinesPage = () => {
                           </td>
                         )}
                         <td className="border p-2 text-right">
-                          {(item as OintmentsMedicine["entries"][0]).hoursInterval_high} - {(item as OintmentsMedicine["entries"][0]).hoursInterval_low}
+                          {intervalLabel((item as OintmentsMedicine["entries"][0]).hoursInterval_low, (item as OintmentsMedicine["entries"][0]).hoursInterval_high)}
                         </td>
                         <td className="border p-2 text-right">{(item as OintmentsMedicine["entries"][0]).maxDay}</td>
                       </>

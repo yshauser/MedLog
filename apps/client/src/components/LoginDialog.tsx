@@ -36,22 +36,24 @@ const LoginDialog = ({ onClose }: { onClose: () => void }) => {
   };
 
   return (
-    <div className="fixed inset-0 flex items-center justify-center bg-black bg-opacity-50 z-50">
-      <div className="bg-white p-6 rounded-md shadow-lg w-80 relative">
+    <div className="fixed inset-0 flex items-start sm:items-center justify-center overflow-y-auto bg-emerald-950/50 backdrop-blur-sm z-50 p-4" role="dialog" aria-modal="true" aria-labelledby="login-title">
+      <div className="bg-white p-5 sm:p-9 my-auto rounded-3xl shadow-2xl w-full max-w-sm relative border border-emerald-100">
         <button
           onClick={onClose}
-          className="absolute top-2 left-2 text-gray-400 hover:text-gray-600 text-xl leading-none"
+          className="absolute top-4 left-5 text-gray-400 hover:text-gray-600 text-xl leading-none"
           aria-label="סגור"
         >
           ✕
         </button>
-        <h2 className="text-lg font-semibold mb-4 text-center">התחבר</h2>
+        <div className="mx-auto mb-5 w-16 h-16 rounded-2xl bg-emerald-100 flex items-center justify-center text-3xl">✚</div>
+        <h2 id="login-title" className="text-2xl font-extrabold mb-1 text-center text-emerald-950">טוב שחזרת</h2>
+        <p className="text-sm text-slate-500 text-center mb-7">כל הטיפולים והמעקב של המשפחה שלך, במקום אחד.</p>
 
         {/* Google Sign-In */}
         <button
           onClick={handleGoogleLogin}
           disabled={googleLoading || !isOnline}
-          className="w-full flex items-center justify-center gap-2 px-4 py-2 border border-gray-300 rounded hover:bg-gray-50 transition-colors mb-4 disabled:opacity-50"
+          className="w-full flex items-center justify-center gap-3 px-4 py-3.5 border border-emerald-200 rounded-xl font-bold hover:bg-emerald-50 transition-colors mb-4 disabled:opacity-50"
         >
           <svg width="18" height="18" viewBox="0 0 48 48">
             <path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"/>
@@ -81,18 +83,18 @@ const LoginDialog = ({ onClose }: { onClose: () => void }) => {
               value={username}
               onChange={(e) => { setUsername(e.target.value); setError(''); }}
               onKeyDown={(e) => e.key === 'Enter' && handleLogin()}
-              className="border p-2 w-full rounded mb-2"
+              className="border border-emerald-200 p-3 w-full rounded-xl mb-2"
             />
 
             <div className="flex justify-center gap-3 mt-2">
               <button
                 onClick={handleLogin}
-                disabled={!username.trim()}
-                className="px-4 py-2 bg-emerald-600 text-white rounded disabled:opacity-40"
+                disabled={!username.trim() || !isOnline}
+                className="px-4 py-2 bg-emerald-600 text-white rounded-xl disabled:opacity-40"
               >
                 כניסה
               </button>
-              <button onClick={onClose} className="px-4 py-2 bg-gray-300 rounded">ביטול</button>
+              <button onClick={onClose} className="px-4 py-2 bg-gray-100 rounded-xl">ביטול</button>
             </div>
           </>
         )}
@@ -104,7 +106,7 @@ const LoginDialog = ({ onClose }: { onClose: () => void }) => {
         {/* Registration Link */}
         <div className="text-center text-sm text-gray-600 mt-4">
           אין לך חשבון?{' '}
-          <Link to="/register" className="text-blue-500 hover:underline">
+          <Link to="/register" className="text-emerald-700 font-bold hover:underline">
             הירשם כאן
           </Link>
         </div>

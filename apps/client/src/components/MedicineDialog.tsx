@@ -5,6 +5,8 @@ import { LogManager } from '../services/logManager';
 import { LogEntry } from '../types';
 import { useTranslation } from 'react-i18next';
 import { useSync } from '../context/SyncContext';
+import { useAuth } from '../Users/AuthContext';
+import { canUseMedicine } from '../services/medicineAccess';
 
 
 interface MedicineDialogProps {
@@ -17,13 +19,19 @@ interface MedicineDialogProps {
   logData: LogEntry[];
   setLogData: React.Dispatch<React.SetStateAction<LogEntry[]>>;
   isQuickAdd?: boolean;
+  allowedMedicines?: string[];
+  performedByRole?: 'babysitter';
+  familyId?: string;
+  beforeSave?: (medicineName: string) => Promise<void>;
+  onSaved?: (entry: LogEntry) => Promise<void>;
 }
 
 export const MedicineDialog: React.FC<MedicineDialogProps > = ({
-    isOpen, onClose, kidName: initialKidName, kidWeight: initialKidWeight, kidAge: initialKidAge, kidFavoriteMedicine, logData, setLogData, isQuickAdd = false }) => {
+    isOpen, onClose, kidName: initialKidName, kidWeight: initialKidWeight, kidAge: initialKidAge, kidFavoriteMedicine, logData, setLogData, isQuickAdd = false, allowedMedicines, performedByRole, familyId, beforeSave, onSaved }) => {
 // console.log('initials', { initialKidName, initialKidWeight, initialKidAge});
   const { t } = useTranslation();
   const { addPending } = useSync();
+  const { user, getCurrentUserFamily } = useAuth();
   const isFirstRender = React.useRef(true);       // Use a ref to track if this is the first render
   const [temperature, setTemperature] = useState('');
   const [selectedMedicine, setSelectedMedicine] = useState('');
@@ -36,9 +44,22 @@ export const MedicineDialog: React.FC<MedicineDialogProps > = ({
 
   useEffect(() => {
     if (isOpen) {
-      setMedicineGroups(MedicineManager.getMedicineGroups());
+      setMedicineGroups(MedicineManager.getMedicineGroups().filter(group =>
+        user && (performedByRole
+          ? allowedMedicines?.includes(group.data[0].id) || allowedMedicines?.includes(group.name)
+          : canUseMedicine(group.data[0], user.familyId, getCurrentUserFamily()?.medicineIds, user.role === 'admin'))));
     }
   }, [isOpen]);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const refresh = () => setMedicineGroups(MedicineManager.getMedicineGroups().filter(group =>
+      user && (performedByRole
+        ? allowedMedicines?.includes(group.data[0].id) || allowedMedicines?.includes(group.name)
+        : canUseMedicine(group.data[0], user.familyId, getCurrentUserFamily()?.medicineIds, user.role === 'admin'))));
+    window.addEventListener('medlog:medicines-updated', refresh);
+    return () => window.removeEventListener('medlog:medicines-updated', refresh);
+  }, [isOpen, user?.familyId, allowedMedicines, performedByRole]);
 
   // console.log('MedicineDialog initiated', {isFirstRender, selectedMedicine, kidName, initialKidName, initialKidWeight, weight, age, initialKidAge});
 
@@ -48,7 +69,7 @@ export const MedicineDialog: React.FC<MedicineDialogProps > = ({
         setKidName(initialKidName || '');
         setWeight(initialKidWeight?.toString() || '');
         setAge(initialKidAge?.toString() || '');
-        setSelectedMedicine(kidFavoriteMedicine || '');
+        setSelectedMedicine(kidFavoriteMedicine && medicineGroups.some(group => group.name === kidFavoriteMedicine) ? kidFavoriteMedicine : '');
         isFirstRender.current = false;
     }
     // Reset the firstRender flag and the form when dialog closes
@@ -59,15 +80,15 @@ export const MedicineDialog: React.FC<MedicineDialogProps > = ({
         setActualDosage('');
         setSelectedMedicine('');
         if (!initialKidName) setKidName('');
-        if (!initialKidWeight) setWeight('');
-        if (!initialKidAge) setAge('');
+        if (initialKidWeight === undefined) setWeight('');
+        if (initialKidAge === undefined) setAge('');
     }
     }, [isOpen, initialKidName, initialKidWeight, initialKidAge]);
 
   useEffect(() => {
-    if (selectedMedicine && weight) {
-      const weightNum = parseFloat(weight);
-      const ageNum = age ? parseFloat(age) : undefined;
+    if (selectedMedicine && (weight !== '' || age !== '')) {
+      const weightNum = weight === '' ? undefined : parseFloat(weight);
+      const ageNum = age === '' ? undefined : parseFloat(age);
       // console.log('MedicineDialog use effect', {selectedMedicine, weight, weightNum, age, ageNum});
       const recommended = MedicineManager.calculateDosage(selectedMedicine, weightNum, ageNum);
       setRecommendedDosage(recommended);
@@ -123,9 +144,15 @@ export const MedicineDialog: React.FC<MedicineDialogProps > = ({
     const logHour = String(now.getHours()).padStart(2,'0')+':'+String(now.getMinutes()).padStart(2,'0');
     const logDate = String(now.getDate()).padStart(2,'0')+'/'+String(now.getMonth()+1).padStart(2,'0')+'/'+String(now.getFullYear()).slice(-2);
    
+    if (selectedMedicine && !medicineGroups.some(group => group.name === selectedMedicine)) {
+      throw new Error('יש לבחור תרופה זמינה מהרשימה');
+    }
+    if (beforeSave) await beforeSave(selectedMedicine);
     const newLogEntry: LogEntry = {
       id: crypto.randomUUID(),  
-      logDate, logHour, kidName, temperature, selectedMedicine, actualDosage
+      logDate, logHour, kidName, temperature, selectedMedicine, actualDosage,
+      familyId: familyId ?? user?.familyId,
+      ...(performedByRole ? { performedByRole, performedBy: user?.username } : {})
     };
     if (navigator.onLine) {
       await LogManager.addLog(newLogEntry);
@@ -133,6 +160,7 @@ export const MedicineDialog: React.FC<MedicineDialogProps > = ({
       addPending('logs', 'add', newLogEntry);
     }
     setLogData(prev => [...prev, newLogEntry]);
+    if (onSaved) await onSaved(newLogEntry);
     onClose();
     } catch (error) {
       console.error('Failed saving log entry: ', error);
@@ -144,8 +172,8 @@ export const MedicineDialog: React.FC<MedicineDialogProps > = ({
   if (!isOpen) return null;
 
   return (
-    <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center">
-      <div className="bg-white p-6 rounded-lg shadow-lg w-96 relative">
+    <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50 p-3">
+      <div className="bg-white p-6 rounded-2xl shadow-lg w-full max-w-sm max-h-[90dvh] overflow-y-auto relative">
       <button
         type="button"
         onClick={onClose}
@@ -172,7 +200,7 @@ export const MedicineDialog: React.FC<MedicineDialogProps > = ({
             </div>
           )}
            {/* Weight field - shown only in quick add mode or if no initial weight */}
-           {(isQuickAdd || !initialKidWeight) && (
+           {(isQuickAdd || initialKidWeight === undefined) && (
             <div className="flex items-center gap-2">
               <span className="text-sm text-gray-500">{t('medicineDialog.kg')}</span>
               <div className="relative flex-1">
@@ -197,7 +225,7 @@ export const MedicineDialog: React.FC<MedicineDialogProps > = ({
             </div>
            )}
           {/* Age field - shown only in quick add mode or if no initial age */}
-          {(isQuickAdd || !initialKidAge) && (
+          {(isQuickAdd || initialKidAge === undefined) && (
             <div className="flex items-center gap-2">
               <span className="text-sm text-gray-500">{t('medicineDialog.years')}</span>
               <div className="relative flex-1">

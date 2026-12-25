@@ -193,10 +193,11 @@ export class MedicineManager {
         const entry = medicine.entries.find(
           e => (kidWeight as number) >= e.w_low && (!e.w_high || (kidWeight as number) <= e.w_high)
         );
-        if (entry?.dos_low) {
-          return entry.dos_high && entry.dos_high !== entry.dos_low
-            ? `${entry.dos_low}-${entry.dos_high} מ"ל`
-            : `${entry.dos_low} מ"ל`;
+        const dose = entry?.dos_low ?? (entry as typeof entry & { dos?: number })?.dos;
+        if (dose !== undefined) {
+          return entry?.dos_high && entry.dos_high !== dose
+            ? `${dose}-${entry.dos_high} מ"ל`
+            : `${dose} מ"ל`;
         }
         return 'תרופה לא תואמת גיל/משקל';
       } else if (medicine.type === 'caplets') {
@@ -245,7 +246,11 @@ export class MedicineManager {
         return 'תרופה לא תואמת גיל/משקל';
       } else if (medicine.type === 'oralDrops') {
         const entry = (medicine as OralDropsMedicine).entries.find(
-          e => (kidWeight as number) >= e.w_low && (!e.w_high || (kidWeight as number) <= e.w_high)
+          e => 'age_low' in e
+            ? kidAge !== undefined && kidAge >= (e.age_low as number) &&
+              ((e as typeof e & { age_high?: number }).age_high == null ||
+                kidAge <= (e as typeof e & { age_high?: number }).age_high!)
+            : kidWeight !== undefined && kidWeight >= e.w_low && (e.w_high == null || kidWeight <= e.w_high)
         );
         if (entry?.dos_low) {
           return entry.dos_high && entry.dos_high !== entry.dos_low

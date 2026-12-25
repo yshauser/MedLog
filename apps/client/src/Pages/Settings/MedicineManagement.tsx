@@ -5,12 +5,17 @@ import { AddMedicineForm } from '../../Forms/AddMedicineForm';
 import { Medicine, MedicineType, TargetAudience, SuspensionMedicine, CapletMedicine, GranulesMedicine, CapsulesMedicine, SuppositoriesMedicine, OralDropsMedicine, InhalersMedicine, OintmentsMedicine } from '../../types';
 import { addMedicine, updateMedicine, deleteMedicine } from '../../services/firestoreService';
 import { useTranslation } from 'react-i18next';
+import { useAuth } from '../../Users/AuthContext';
+import { useNetworkStatus } from '../../hooks/useNetworkStatus';
+import { intervalLabel } from '../../services/intervalLabel';
 
 type SortField = 'name' | 'activeIngredient' | 'type' | 'targetAudience';
 type SortDirection = 'asc' | 'desc';
 
 export const MedicineManagement = () => {
   const { t } = useTranslation();
+  const { user } = useAuth();
+  const { isOnline } = useNetworkStatus();
   // const [medicines, setMedicines] = useState<Medicine[]>([]);
   const [medicineGroups, setMedicineGroups] = useState<MedicineGroup[]>([]);
   const [expandedMedicine, setExpandedMedicine] = useState<string | null>(null);
@@ -40,7 +45,9 @@ export const MedicineManagement = () => {
     try{
     const groups = MedicineManager.getMedicineGroups();
     const sortedGroups = sortMedicineGroups(groups);     // Sort the groups by name before setting the state
-    setMedicineGroups(sortedGroups);
+    setMedicineGroups(user?.role === 'admin' ? sortedGroups : sortedGroups.filter(group =>
+      group.data[0].visibility === 'private' && group.data[0].familyIds?.includes(user?.familyId ?? '')
+    ));
     }catch (error){
       console.error('Error fetching medicines:', error);
     }
@@ -51,6 +58,12 @@ export const MedicineManagement = () => {
   }, []);
 
   const handleSave = async (medicine: Medicine) => {
+    if (!isOnline) throw new Error('ניהול תרופות דורש חיבור לרשת');
+    if (user?.role !== 'admin' && user?.role !== 'owner') throw new Error('אין הרשאה');
+    if (editingMedicine && user.role !== 'admin' &&
+        !(editingMedicine.visibility === 'private' && editingMedicine.familyIds?.includes(user.familyId))) {
+      throw new Error('אין הרשאה לערוך תרופה זו');
+    }
     try {
       console.log ('handle save', {medicine});
       if (medicine.id && editingMedicine) {
@@ -77,6 +90,8 @@ export const MedicineManagement = () => {
   };
   
   const handleDelete = async (medicine: Medicine) => {
+    if (!isOnline || (user?.role !== 'admin' &&
+      !(user?.role === 'owner' && medicine.visibility === 'private' && medicine.familyIds?.includes(user.familyId)))) return;
     const id = medicine.id;
     try {
       await deleteMedicine(id);
@@ -420,7 +435,7 @@ export const MedicineManagement = () => {
                                         : `${(item as CapletMedicine["entries"][0]).dos_high} - ${(item as CapletMedicine["entries"][0]).dos_low}`}
                                     </td>
                                     <td className="border p-2 text-right">
-                                      {`${(item as CapletMedicine["entries"][0]).hoursInterval_high} - ${(item as CapletMedicine["entries"][0]).hoursInterval_low}`}
+                                      {intervalLabel((item as CapletMedicine["entries"][0]).hoursInterval_low, (item as CapletMedicine["entries"][0]).hoursInterval_high)}
                                     </td>
                                     <td className="border p-2 text-right">{(item as CapletMedicine["entries"][0]).maxDay}</td>
                                   </>
@@ -434,7 +449,7 @@ export const MedicineManagement = () => {
                                         : `${(item as GranulesMedicine["entries"][0]).dos_high} - ${(item as GranulesMedicine["entries"][0]).dos_low}`}
                                     </td>
                                     <td className="border p-2 text-right">
-                                      {`${(item as GranulesMedicine["entries"][0]).hoursInterval_high} - ${(item as GranulesMedicine["entries"][0]).hoursInterval_low}`}
+                                      {intervalLabel((item as GranulesMedicine["entries"][0]).hoursInterval_low, (item as GranulesMedicine["entries"][0]).hoursInterval_high)}
                                     </td>
                                     <td className="border p-2 text-right">{(item as GranulesMedicine["entries"][0]).maxDay}</td>
                                   </>
@@ -448,7 +463,7 @@ export const MedicineManagement = () => {
                                         : `${(item as CapsulesMedicine["entries"][0]).dos_high} - ${(item as CapsulesMedicine["entries"][0]).dos_low}`}
                                     </td>
                                     <td className="border p-2 text-right">
-                                      {`${(item as CapsulesMedicine["entries"][0]).hoursInterval_high} - ${(item as CapsulesMedicine["entries"][0]).hoursInterval_low}`}
+                                      {intervalLabel((item as CapsulesMedicine["entries"][0]).hoursInterval_low, (item as CapsulesMedicine["entries"][0]).hoursInterval_high)}
                                     </td>
                                     <td className="border p-2 text-right">{(item as CapsulesMedicine["entries"][0]).maxDay}</td>
                                   </>
@@ -462,7 +477,7 @@ export const MedicineManagement = () => {
                                         : `${(item as SuppositoriesMedicine["entries"][0]).dos_high} - ${(item as SuppositoriesMedicine["entries"][0]).dos_low}`}
                                     </td>
                                     <td className="border p-2 text-right">
-                                      {`${(item as SuppositoriesMedicine["entries"][0]).hoursInterval_high} - ${(item as SuppositoriesMedicine["entries"][0]).hoursInterval_low}`}
+                                      {intervalLabel((item as SuppositoriesMedicine["entries"][0]).hoursInterval_low, (item as SuppositoriesMedicine["entries"][0]).hoursInterval_high)}
                                     </td>
                                     <td className="border p-2 text-right">{(item as SuppositoriesMedicine["entries"][0]).maxDay}</td>
                                   </>
@@ -495,7 +510,7 @@ export const MedicineManagement = () => {
                                         : `${(item as InhalersMedicine["entries"][0]).dos_high} - ${(item as InhalersMedicine["entries"][0]).dos_low}`}
                                     </td>
                                     <td className="border p-2 text-right">
-                                      {`${(item as InhalersMedicine["entries"][0]).hoursInterval_high} - ${(item as InhalersMedicine["entries"][0]).hoursInterval_low}`}
+                                      {intervalLabel((item as InhalersMedicine["entries"][0]).hoursInterval_low, (item as InhalersMedicine["entries"][0]).hoursInterval_high)}
                                     </td>
                                     <td className="border p-2 text-right">{(item as InhalersMedicine["entries"][0]).maxDay}</td>
                                   </>
@@ -509,7 +524,7 @@ export const MedicineManagement = () => {
                                         : `${(item as OintmentsMedicine["entries"][0]).dos_high} - ${(item as OintmentsMedicine["entries"][0]).dos_low}`}
                                     </td>
                                     <td className="border p-2 text-right">
-                                      {`${(item as OintmentsMedicine["entries"][0]).hoursInterval_high} - ${(item as OintmentsMedicine["entries"][0]).hoursInterval_low}`}
+                                      {intervalLabel((item as OintmentsMedicine["entries"][0]).hoursInterval_low, (item as OintmentsMedicine["entries"][0]).hoursInterval_high)}
                                     </td>
                                     <td className="border p-2 text-right">{(item as OintmentsMedicine["entries"][0]).maxDay}</td>
                                   </>

@@ -3,6 +3,7 @@ import { Plus, Minus, X, RotateCw  } from 'lucide-react';
 import {Medicine, MedicineType, TargetAudience, SuspensionEntry, SuspensionMedicine, CapletEntry, CapletMedicine, GranulesEntry, GranulesMedicine, CapsulesEntry, CapsulesMedicine, SuppositoriesEntry, SuppositoriesMedicine, OralDropsEntry, OralDropsMedicine, InhalersEntry, InhalersMedicine, OintmentsEntry, OintmentsMedicine} from '../types';
 import { constrainPoint } from '@fullcalendar/core/internal';
 import { useTranslation } from 'react-i18next';
+import { useAuth } from '../Users/AuthContext';
 
 interface AddMedicineFormProps {
   isOpen: boolean;
@@ -201,6 +202,7 @@ export const AddMedicineForm: React.FC<AddMedicineFormProps> = ({
   editingMedicine
   }) => {
   const { t } = useTranslation();
+  const { user, families } = useAuth();
   const [formData, setFormData] = useState<Medicine>(createEmptySuspensionMedicine(generateId()));
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
@@ -359,7 +361,9 @@ export const AddMedicineForm: React.FC<AddMedicineFormProps> = ({
     console.log ('handle submit', {formData});
     try {
       setErrorMessage(null);
-      await onSave(formData);
+      await onSave(user?.role === 'owner'
+        ? { ...formData, visibility: 'private', familyIds: [user.familyId] }
+        : formData);
       onReset();
     } catch (error) {
       setErrorMessage(error instanceof Error ? error.message : String(error));
@@ -413,6 +417,36 @@ export const AddMedicineForm: React.FC<AddMedicineFormProps> = ({
         </div>
 
         <form onSubmit={handleSubmit} className="space-y-6">
+          {user?.role === 'admin' && (
+            <div className="rounded-xl bg-emerald-50 p-4 space-y-3">
+              <label className="block text-sm font-semibold">נראות התרופה</label>
+              <select
+                value={formData.visibility ?? 'public'}
+                onChange={e => setFormData(prev => ({ ...prev, visibility: e.target.value as 'public' | 'private' }))}
+                className="w-full p-2 border rounded-lg"
+              >
+                <option value="public">ציבורית - זמינה לשיוך משפחות</option>
+                <option value="private">פרטית - סינון לפי משפחות</option>
+              </select>
+              {formData.visibility === 'private' && families.filter(f => f.id !== 'admin-family').map(f => (
+                <label key={f.id} className="flex items-center gap-2 text-sm">
+                  <input type="checkbox" checked={(formData.familyIds ?? []).includes(f.id)}
+                    onChange={e => setFormData(prev => ({
+                      ...prev,
+                      familyIds: e.target.checked
+                        ? [...(prev.familyIds ?? []), f.id]
+                        : (prev.familyIds ?? []).filter(id => id !== f.id)
+                    }))} />
+                  {f.name}
+                </label>
+              ))}
+            </div>
+          )}
+          {(user?.role === 'owner' || formData.visibility === 'private') && (
+            <p role="note" className="rounded-xl bg-amber-50 border border-amber-200 p-3 text-sm text-amber-900">
+              חשוב: הסינון למשפחות פועל כרגע בממשק בלבד. כל עוד הרשאות Firestore אינן מוגבלות לפי משפחה, אין לשמור כאן מידע תרופתי רגיש.
+            </p>
+          )}
           <div className="space-y-4">
             <select
               value={formData.type}

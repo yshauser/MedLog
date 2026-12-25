@@ -8,8 +8,7 @@ import AddScheduledTaskForm from '../Forms/AddScheduledTaskForm';
 import { CalendarCheck, ChevronDown, ChevronUp, Pencil, Trash } from 'lucide-react';
 import { useAuth } from '../Users/AuthContext';
 import { KidManager } from '../services/kidManager';
-
-const ADMIN_FAMILY_ID = 'admin-family';
+import { shouldRemind } from '../services/taskReminders';
 
 const initialFormData = {
   taskUser: '',
@@ -35,7 +34,7 @@ const FILTER_OPTIONS: Record<string, FilterOption> = {
 
 const ScheduledPage = () => {
   const { user, families } = useAuth();
-  const isAdmin = user?.familyId === ADMIN_FAMILY_ID;
+  const isAdmin = user?.role === 'admin';
 
   const [tasks, setTasks] = useState<TaskEntry[]>([]);
   const [kids, setKids] = useState<Kid[]>([]);
@@ -51,6 +50,28 @@ const ScheduledPage = () => {
   const [filteredTasks, setFilteredTasks] = useState<TaskEntry[]>(tasks);
   const [currentFilter, setCurrentFilter] = useState<FilterOption>(FILTER_OPTIONS.ACTIVE);
   const [selectedFamilyFilter, setSelectedFamilyFilter] = useState<string>('all');
+  const [remindersEnabled, setRemindersEnabled] = useState(
+    () => typeof Notification !== 'undefined' && Notification.permission === 'granted'
+  );
+
+  useEffect(() => {
+    if (!remindersEnabled || typeof Notification === 'undefined') return;
+    const check = () => {
+      const now = new Date();
+      tasks.filter(task => task.familyId === user?.familyId && shouldRemind(task, now))
+        .forEach(task => {
+          const key = `medlog:reminder:${task.id}:${now.toDateString()}`;
+          if (sessionStorage.getItem(key)) return;
+          sessionStorage.setItem(key, '1');
+          new Notification(`זמן לטיפול של ${task.taskUser}`, {
+            body: `${task.taskLabel} · ${task.medicine}`
+          });
+        });
+    };
+    check();
+    const timer = setInterval(check, 30_000);
+    return () => clearInterval(timer);
+  }, [remindersEnabled, tasks, user?.familyId]);
 
   const handleEditTask = (task: TaskEntry) => {
     setTaskToEdit(task);
@@ -95,7 +116,10 @@ const ScheduledPage = () => {
       console.log('ScheduledPage use effect loaded tasks', { loadedTasks });
       setTasks(loadedTasks);
     };
-    fetchData().catch(error => console.error('Error in useEffect fetchData:', error));
+    const refresh = () => fetchData().catch(error => console.error('Error in useEffect fetchData:', error));
+    refresh();
+    window.addEventListener('online', refresh);
+    return () => window.removeEventListener('online', refresh);
   }, [user]);
 
   // Apply filter whenever tasks, filter, or family filter changes
@@ -197,16 +221,22 @@ const ScheduledPage = () => {
         filtered = filtered.filter(task => task.familyId === familyFilter);
       }
 
-      // Status filter
+    const isPast = (date: string) => {
+      const [day, month, year] = date.split('/').map(Number);
+      const today = new Date();
+      today.setHours(0, 0, 0, 0);
+      return new Date(year, month - 1, day) < today;
+    };
+    // Status filter
       switch (filterOption) {
         case FILTER_OPTIONS.ACTIVE:
           filtered = filtered.filter(task =>
-            task.taskEndDate && calculateRemainingDays(task.taskEndDate) >= 0
+            task.taskEndDate && !isPast(task.taskEndDate)
           );
           break;
         case FILTER_OPTIONS.CLOSED:
           filtered = filtered.filter(task =>
-            !task.taskEndDate || calculateRemainingDays(task.taskEndDate) < 0
+            !task.taskEndDate || isPast(task.taskEndDate)
           );
           break;
         case FILTER_OPTIONS.ALL:
@@ -238,6 +268,15 @@ const ScheduledPage = () => {
           הוסף תרופה תקופתית
         </button>
       </div>
+      {typeof Notification !== 'undefined' && Notification.permission !== 'denied' && (
+        <button type="button" className="self-start mb-4 rounded-xl border border-emerald-300 px-4 py-2 text-sm text-emerald-800"
+          onClick={async () => {
+            const permission = await Notification.requestPermission();
+            setRemindersEnabled(permission === 'granted');
+          }}>
+          {remindersEnabled ? 'התראות פעילות בזמן שהאפליקציה פתוחה' : 'הפעל התראות למשימות מתוזמנות'}
+        </button>
+      )}
 
       <AddScheduledTaskForm
         isOpen={isFormOpen}

@@ -19,6 +19,7 @@ export interface Family {
   id: string;
   name: string;
   ownerId: string; //username of the owner (TBD change to list)
+  medicineIds?: string[];
 }
 
 interface AuthContextType {
@@ -36,6 +37,7 @@ interface AuthContextType {
   getUserFamily: (username: string) => Family | undefined;
   getCurrentUserFamily: () => Family | undefined;
   removeUser: (username: string) => Promise<void>;
+  setFamilyMedicines: (familyId: string, medicineIds: string[]) => Promise<void>;
   setUser: React.Dispatch<React.SetStateAction<User | null>>;
 }
 
@@ -59,7 +61,8 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
         const familiesData: Family[] = familiesSnapshot.docs.map(doc => ({
           id: doc.id,
           name: doc.data().name,
-          ownerId: doc.data().ownerId
+          ownerId: doc.data().ownerId,
+          medicineIds: doc.data().medicineIds as string[] | undefined
         }));
 
         // Load users from Firestore
@@ -77,13 +80,8 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
         let adminFamilyId = '';
         const adminFamily = familiesData.find(f => f.name === "Admin Family");
         if (!adminFamily) {
-          // Create "Admin Family" if it doesn't exist
+          // Keep bootstrap in memory until the admin is authenticated.
           adminFamilyId = 'admin-family'; // Fixed ID for default family
-          const adminFamilyRef = doc(db, 'families', adminFamilyId);
-          await setDoc(adminFamilyRef, {
-            name: "Admin Family",
-            ownerId: 'admin' // The admin user will be the owner
-          });
           familiesData.push({ id: adminFamilyId, name: "Admin Family", ownerId: 'admin' });
         } else {
           adminFamilyId = adminFamily.id;
@@ -102,7 +100,12 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
         setInitialized(true);
       } catch (error) {
         console.error('Error loading data from Firestore:', error);
-        setFamilies([]);
+        if (!navigator.onLine) {
+          try {
+            const cached = JSON.parse(localStorage.getItem('medlog:families') || '[]');
+            setFamilies(Array.isArray(cached) ? cached : []);
+          } catch { setFamilies([]); }
+        } else setFamilies([]);
         setUsers([]);
         setInitialized(true);
       }
@@ -121,10 +124,10 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
   useEffect(() => {
     // Restore test user session from localStorage (Google users are handled by onAuthStateChanged)
     const lastUser = localStorage.getItem('lastUser');
-    if (lastUser) {
+    if (lastUser && import.meta.env.VITE_APP_ENV === 'development') {
       try {
         const storedUser = JSON.parse(lastUser);
-        if (storedUser.authProvider !== 'google') {
+        if (storedUser.authProvider !== 'google' && storedUser.username !== 'admin') {
           const userStillExists = users.some(u => u.username === storedUser.username);
           if (userStillExists) {
             const freshUserData = users.find(u => u.username === storedUser.username);
@@ -146,9 +149,19 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
     const unsubscribe = onAuthStateChanged(auth, (firebaseUser) => {
       if (firebaseUser?.email) {
         // Look up by email in current users list
-        const matched = loadedUsersRef.find(u => u.email === firebaseUser.email);
+        let matched = loadedUsersRef.find(u => u.email?.toLowerCase() === firebaseUser.email?.toLowerCase());
+        if (!matched && !navigator.onLine) {
+          try {
+            const cached = JSON.parse(localStorage.getItem('googleProfile') || 'null');
+            if (cached?.uid === firebaseUser.uid &&
+                cached?.user?.email?.toLowerCase() === firebaseUser.email.toLowerCase()) {
+              matched = cached.user as User;
+            }
+          } catch { /* Invalid local cache is ignored. */ }
+        }
         if (matched) {
           setUser(matched);
+          localStorage.setItem('googleProfile', JSON.stringify({ uid: firebaseUser.uid, user: matched }));
         }
         // If not matched yet, onAuthStateChanged may fire before loadData finishes;
         // the initialized effect above will handle it on re-load.
@@ -160,13 +173,19 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
   useEffect(() => {
     if (user) {
       // Only persist test users to localStorage; Google users are restored via onAuthStateChanged
-      if (user.authProvider !== 'google') {
+      if (user.authProvider !== 'google' && import.meta.env.VITE_APP_ENV === 'development') {
         localStorage.setItem('lastUser', JSON.stringify(user));
       }
     } else {
       localStorage.removeItem('lastUser');
     }
   }, [user]);
+
+  useEffect(() => {
+    if (user && families.length && navigator.onLine) {
+      localStorage.setItem('medlog:families', JSON.stringify(families));
+    }
+  }, [families, user?.username]);
 
   const getUserFamily = (username: string) => {
     const userRecord = users.find(u => u.username === username);
@@ -185,10 +204,13 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
   };
 
   const login = (username: string): { success: boolean, message?: string } => {
+    if (import.meta.env.VITE_APP_ENV !== 'development' || !navigator.onLine) {
+      return { success: false, message: 'כניסת בדיקה זמינה רק בפיתוח ובמצב מקוון' };
+    }
     // Find user by username (test users only — Google users use loginWithGoogle)
     const foundUser = users.find(u => u.username === username);
 
-    if (foundUser) {
+    if (foundUser && foundUser.authProvider !== 'google' && foundUser.username !== 'admin' && foundUser.email !== 'yshauser@gmail.com') {
       setUser(foundUser);
       return { success: true };
     }
@@ -207,22 +229,27 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
       const email = result.user.email;
 
       // Try to match by email in current users list
-      let matched = users.find(u => u.email === email);
+      let matched = users.find(u => u.email?.toLowerCase() === email?.toLowerCase());
 
       // If admin has no email yet, patch it now (we are authenticated)
       if (!matched) {
         const adminCandidate = users.find(u => u.username === 'admin' && !u.email);
-        if (adminCandidate && email === 'yshauser@gmail.com') {
+        if (email?.toLowerCase() === 'yshauser@gmail.com') {
           const adminUserRef = doc(db, 'users', 'admin');
-          await setDoc(adminUserRef, { email: 'yshauser@gmail.com', authProvider: 'google' }, { merge: true });
-          const patched: User = { ...adminCandidate, email: 'yshauser@gmail.com', authProvider: 'google' };
-          setUsers(prev => prev.map(u => u.username === 'admin' ? patched : u));
+          const patched: User = adminCandidate
+            ? { ...adminCandidate, role: 'admin', email: 'yshauser@gmail.com', authProvider: 'google' }
+            : { username: 'admin', role: 'admin', familyId: AUTH_ADMIN_FAMILY_ID, kidOrder: [], email: 'yshauser@gmail.com', authProvider: 'google' };
+          await setDoc(adminUserRef, patched, { merge: true });
+          await setDoc(doc(db, 'families', AUTH_ADMIN_FAMILY_ID),
+            { name: 'Admin Family', ownerId: 'admin' }, { merge: true });
+          setUsers(prev => [...prev.filter(u => u.username !== 'admin'), patched]);
           matched = patched;
         }
       }
 
       if (matched) {
         setUser(matched);
+        localStorage.setItem('googleProfile', JSON.stringify({ uid: result.user.uid, user: matched }));
         return { success: true };
       }
       // Signed in to Google but no matching app user
@@ -242,15 +269,12 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
     const fetchKids = async () => {
       setKidsLoading(true);
       try {
-        const isAdminFamilyMember = user.familyId === AUTH_ADMIN_FAMILY_ID;
+        const isAdminFamilyMember = user.role === 'admin';
         let loadedKids: Kid[];
         if (isAdminFamilyMember) {
           loadedKids = await KidManager.loadKids();
         } else {
-          const userFamily = families.find(f => f.id === user.familyId);
-          loadedKids = userFamily
-            ? await KidManager.loadKidsByFamily(userFamily.id)
-            : [];
+          loadedKids = await KidManager.loadKidsByFamily(user.familyId);
         }
         const byAgeAscending = (a: Kid, b: Kid) => (a.age ?? Infinity) - (b.age ?? Infinity);
         if (user.kidOrder?.length) {
@@ -273,16 +297,24 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
       }
     };
     fetchKids();
+    window.addEventListener('online', fetchKids);
+    return () => window.removeEventListener('online', fetchKids);
   }, [user]);
 
   const logout = async () => {
     if (user?.authProvider === 'google') {
       try { await signOut(auth); } catch (e) { console.error('signOut error', e); }
     }
+    localStorage.removeItem('googleProfile');
     setUser(null);
   };
 
   const addUser = async (newUser: Omit<User, 'familyId'> & { familyId?: string, familyName?: string }) => {
+    if (!user || !navigator.onLine || (user.role !== 'admin' && user.role !== 'owner') ||
+        (newUser.role === 'admin' && user.role !== 'admin') ||
+        newUser.username === 'admin' || newUser.email?.toLowerCase() === 'yshauser@gmail.com') {
+      throw new Error('אין הרשאה להוסיף משתמש זה');
+    }
     console.log('Auth addUser start', { newUser });
     // Prevent duplicate usernames
     if (users.some(u => u.username === newUser.username)) {
@@ -305,7 +337,8 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
       const newFamily: Family = {
         id: newFamilyId,
         name: newUser.familyName,
-        ownerId: newUser.username // The new user will be the owner
+        ownerId: newUser.username,
+        medicineIds: []
       };
       
       // Add family to Firestore
@@ -352,6 +385,14 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
   };
 
   const updateUser = async (username: string, fields: Partial<Pick<User, 'email' | 'role' | 'familyId'>>) => {
+    const target = users.find(u => u.username === username);
+    if (!user || !navigator.onLine || !target || username === 'admin' ||
+        target.email?.toLowerCase() === 'yshauser@gmail.com' ||
+        (user.role !== 'admin' && (user.role !== 'owner' || user.familyId !== target.familyId ||
+          fields.familyId && fields.familyId !== user.familyId || fields.role === 'admin')) ||
+        fields.email?.toLowerCase() === 'yshauser@gmail.com') {
+      throw new Error('אין הרשאה לערוך משתמש זה');
+    }
     const userRef = doc(db, 'users', username);
     const updateData: Record<string, any> = {};
     if (fields.email !== undefined) {
@@ -381,6 +422,12 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
   };
 
   const removeUser = async (username: string) => {
+    const target = users.find(u => u.username === username);
+    if (!user || !navigator.onLine || !target || username === 'admin' || target.email?.toLowerCase() === 'yshauser@gmail.com' ||
+        username === user.username ||
+        (user.role !== 'admin' && (user.role !== 'owner' || user.familyId !== target.familyId))) {
+      throw new Error('אין הרשאה למחוק משתמש זה');
+    }
     try {
       // Delete user from Firestore
       const userRef = doc(db, 'users', username);
@@ -391,17 +438,28 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
       setUsers(updatedUsers);
     } catch (error) {
       console.error('Error removing user:', error);
+      throw error;
     }
   };
 
+  const setFamilyMedicines = async (familyId: string, medicineIds: string[]) => {
+    if (!user || (user.role !== 'admin' && (user.role !== 'owner' || user.familyId !== familyId))) {
+      throw new Error('אין הרשאה לעדכן תרופות משפחה');
+    }
+    await setDoc(doc(db, 'families', familyId), { medicineIds }, { merge: true });
+    setFamilies(prev => prev.map(f => f.id === familyId ? { ...f, medicineIds } : f));
+  };
+
   if (!initialized) {
-    return null; // Or a loading spinner
+    return <div className="min-h-screen flex items-center justify-center bg-emerald-50 text-emerald-800 font-bold" role="status">
+      טוענים את המרחב המשפחתי...
+    </div>;
   }
   // console.log ('auth ', {user, users, families})
   return (
     <AuthContext.Provider value={{
       user, users, families, kids, kidsLoading, setKids,
-      login, loginWithGoogle, logout, addUser, updateUser, getUserFamily, getCurrentUserFamily, removeUser,
+      login, loginWithGoogle, logout, addUser, updateUser, getUserFamily, getCurrentUserFamily, removeUser, setFamilyMedicines,
       setUser
     }}>
       {children}

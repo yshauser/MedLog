@@ -1,9 +1,8 @@
 import React, { useState , useRef} from 'react';
 import { Menu, LogOut, ChevronLeft } from 'lucide-react';
 import { useNavigate, useLocation } from 'react-router-dom';
-import { Home, CalendarCheck2, Pill, PillBottle, Users, UserCog, ScrollText, Settings, Info } from 'lucide-react';
+import { Home, CalendarCheck2, Pill, PillBottle, Users, UserCog, ScrollText, Settings, Info, Baby } from 'lucide-react';
 import { useAuth } from '../Users/AuthContext';
-import LoginDialog from './LoginDialog';
 import AboutDialog from './AboutDialog';
 import ilFlag from '../assets/flags/il.svg';
 import ukFlag from '../assets/flags/uk.svg';
@@ -28,14 +27,13 @@ export const Header = () => {
   const [language, setLanguage] = useState<'he' | 'en'>(i18n.language as 'he' | 'en');
 
   const [isOpen, setIsOpen] = useState(false);
-  const [showLoginModal, setShowLoginModal] = useState(false);
   const [showSettingsSubmenu, setShowSettingsSubmenu] = useState(false);
   const [showAbout, setShowAbout] = useState(false);
 
 
   const navigate = useNavigate();
   const location = useLocation();
-  const { user } = useAuth();
+  const { user, logout } = useAuth();
   const langRef = useRef<HTMLDivElement>(null);
   const toggleLang = () => setLangOpen(!isLangOpen);
 
@@ -45,27 +43,24 @@ export const Header = () => {
     { icon: CalendarCheck2, label: t('header.scheduled'), path: '/scheduled' },
     { icon: Pill, label: t('header.medicines'), path: '/medicines' },
     { icon: Users, label: t('header.kids'), path: '/kids' },
-    {
+    ...(user?.role === 'owner' ? [{ icon: Baby, label: 'ניהול שמרטפות', path: '/babysitter' }] : []),
+    ...(user?.email ? [{ icon: Baby, label: 'הילדים שאיתי', path: '/my-kids' }] : []),
+    ...(user?.role === 'admin' || user?.role === 'owner' ? [{
       icon: Settings, label: t('header.settings'),
       submenu: [
-        { icon: PillBottle, label: t('header.manageMedicines'), path: '/settings/medicines' },
-        { icon: UserCog, label: t('header.manageUsers'), path: '/settings/users' }
+        ...(user?.role === 'admin' || user?.role === 'owner' ? [
+          { icon: PillBottle, label: t('header.manageMedicines'), path: '/settings/medicines' },
+          { icon: UserCog, label: t('header.manageUsers'), path: '/settings/users' }
+        ] : [])
       ]
-    },
+    }] : []),
     { icon: Info, label: t('header.about') },
 
   ];
 
   const handleLogout = () => {
-    // logout();
-    console.log ('*** handle logout', {user})
-    setShowLoginModal(true);
-  };
-
-  const handleLoginDialogClose = () => {
-    setShowLoginModal(false);
-    setIsOpen(false); // Close the menu when login dialog closes
-    setShowSettingsSubmenu(false); // Also close the submenu
+    if (!navigator.onLine) return;
+    logout().then(() => { setIsOpen(false); navigate('/'); }).catch(console.error);
   };
 
   const handleAboutDialogClose = () => {
@@ -94,17 +89,19 @@ export const Header = () => {
   };
 
   return (
-    <div className="bg-white shadow-md">
+    <header className="bg-white/95 border-b border-emerald-100 shadow-sm">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
         <div className="flex justify-between h-16">
           <button
             onClick={() => setIsOpen(!isOpen)}
-            className="text-emerald-600 hover:text-emerald-700 p-2"
+            className="text-emerald-700 hover:bg-emerald-50 rounded-xl p-2"
+            aria-label="פתיחת תפריט"
+            aria-expanded={isOpen}
           >
             <Menu className="h-6 w-6" />
           </button>
           <div className="flex items-center justify-center flex-grow">
-            <span className="text-xl font-bold text-emerald-600">{t('appTitle')}</span>
+            <span className="text-xl font-extrabold tracking-tight text-emerald-800">{t('appTitle')}<span className="text-emerald-400">.</span></span>
           </div>
 
           <div className="flex items-center gap-4">
@@ -112,6 +109,8 @@ export const Header = () => {
               <button
                 className="bg-transparent border-none text-gray-600 p-1 rounded cursor-pointer flex items-center transition-colors duration-200"
                 onClick={toggleLang}
+                aria-label="בחירת שפה"
+                aria-expanded={isLangOpen}
               >
                 <span>{i18n.language.startsWith('he') ? 'HE' : 'EN'}</span>
                 <img src={i18n.language.startsWith('he') ? ilFlag : ukFlag} alt="flag" className="w-5 h-5 mr-1" />
@@ -137,7 +136,7 @@ export const Header = () => {
                 </div>
               )}
             </div>
-            <span className="text-sm text-gray-600">{user?.username || ''}</span>
+            {user && <span className="text-sm font-bold text-emerald-800 hidden sm:inline">{user.username}</span>}
           </div>
         </div>
       </div>
@@ -177,17 +176,14 @@ export const Header = () => {
                               <span>{subItem.label}</span>
                             </button>
                           ))}
-                          <button
-                            onClick={handleLogout}
-                            className="w-full flex items-center gap-2 px-4 py-2 text-sm text-emerald-600 hover:bg-gray-50"
-                          >
-                            <LogOut className="h-5 w-5" />
-                            <span>{t('header.switchUser')}</span>
-                          </button>
                         </div>
                       )}
                     </div>
                   ))}
+                  {user && <button onClick={handleLogout} disabled={!navigator.onLine}
+                    className="w-full flex items-center gap-2 px-4 py-3 text-sm text-emerald-700 disabled:opacity-50 hover:bg-emerald-50 rounded-xl">
+                    <LogOut className="h-5 w-5" /><span>התנתקות</span>
+                  </button>}
                 </nav>
               </div>
             </div>
@@ -195,9 +191,8 @@ export const Header = () => {
         </div>
       )}
 
-      {showLoginModal && <LoginDialog onClose={(handleLoginDialogClose)} />}
       {showAbout && <AboutDialog onClose={handleAboutDialogClose} />}
-    </div>
+    </header>
   );
 };
 

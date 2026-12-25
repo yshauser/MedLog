@@ -6,6 +6,9 @@ export interface LogEntry {
   temperature: string;
   selectedMedicine: string;
   actualDosage: string;
+  familyId?: string;
+  performedBy?: string;
+  performedByRole?: 'babysitter';
 }
 
 export interface Kid {
@@ -78,6 +81,8 @@ export interface MedicineBase {
   activeIngredient: string;
   activeIngredients?: string[];
   hebName: string;
+  visibility?: 'public' | 'private';
+  familyIds?: string[];
   prescriptionRequired?: 'yes' | 'no';
   aliases?: {
     name: string;
@@ -237,4 +242,35 @@ export interface RegistrationRequest {
   reviewedBy?: string;
   reviewedAt?: Date;
   rejectionReason?: string;
+}
+
+export interface BabysitterAssignment {
+  id: string;
+  babysitterEmail: string;
+  babysitterUsername: string;
+  kidId: string;
+  kidName: string;
+  familyId: string;
+  familyName: string;
+  createdByOwner: string;
+  allowedMedicines: string[];
+  allowedTaskIds: string[];
+  assignedAt: string;
+  expiresAt?: string;
+  status: 'active' | 'expired' | 'revoked';
+  revokedAt?: string;
+}
+
+export interface BabysitterActivity {
+  id: string;
+  assignmentId: string;
+  familyId: string;
+  kidId: string;
+  kidName: string;
+  babysitterEmail: string;
+  performedBy: string;
+  type: 'assigned' | 'unassigned' | 'expired' | 'config_updated' |
+    'medicine_given' | 'task_checked' | 'task_unchecked';
+  details: string;
+  timestamp: string;
 }

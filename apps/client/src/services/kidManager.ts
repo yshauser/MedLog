@@ -42,7 +42,7 @@ export class KidManager {
   }
 
   static checkLastUpdatedStatus(age: number | undefined, lastUpdated: string | undefined): UpdateStatus {
-    if (!age ) {
+    if (age === undefined || Number.isNaN(age)) {
       return { color: 'text-gray-500', isOutdated: false };
     }
     if (!lastUpdated) {

@@ -26,7 +26,7 @@ export const KidsPage = () => {
   const [isDeleteModalOpen, setIsDeleteModalOpen] = useState(false);
   const [kidToDelete, setKidToDelete] = useState<string | null>(null);
 
-  const isAdminFamilyMember = user?.familyId === ADMIN_FAMILY_ID;
+  const isAdminFamilyMember = user?.role === 'admin';
   const location = useLocation();
   
   const filterKidsForCurrentUser = (kidsData: Kid[], familyFilter = selectedFamilyFilter) => {

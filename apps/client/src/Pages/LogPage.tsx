@@ -8,8 +8,7 @@ import "react-datepicker/dist/react-datepicker.css";
 import { timeAndDateFormatter } from '../services/uiUtils';
 import { useAuth } from '../Users/AuthContext';
 import { useTranslation } from 'react-i18next';
-
-const ADMIN_FAMILY_ID = 'admin-family';
+import { useNetworkStatus } from '../hooks/useNetworkStatus';
 
 interface LogPageProps {
   logData: LogEntry[];
@@ -18,17 +17,19 @@ interface LogPageProps {
 
 export const LogPage: React.FC<LogPageProps> = ({ logData, setLogData }) => {
   const { t } = useTranslation();
+  const { isOnline } = useNetworkStatus();
   const { user, getCurrentUserFamily } = useAuth();
   const [filters, setFilters] = useState({ date: '', name: '' });
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editedEntry, setEditedEntry] = useState<LogEntry | null>(null);
   const [sortOrder, setSortOrder] = useState<'asc' | 'desc'>('desc');
   const [loadOption, setLoadOption] = useState('week'); // Default to week
+  const [babysitterOnly, setBabysitterOnly] = useState(false);
 
   // Initial load of logs
   useEffect(() => {
     const fetchLogs = async () => {
-      const isAdminFamilyMember = user?.familyId === ADMIN_FAMILY_ID;
+      const isAdminFamilyMember = user?.role === 'admin';
 
       // Determine which kid names this user is allowed to see
       let allowedKidNames: Set<string> | null = null;
@@ -44,33 +45,27 @@ export const LogPage: React.FC<LogPageProps> = ({ logData, setLogData }) => {
 
       // Filter by family if not admin-family
       const familyFilteredLogs = allowedKidNames
-        ? loadedLogs.filter(log => !log.kidName || allowedKidNames!.has(log.kidName))
+        ? loadedLogs.filter(log => log.familyId
+          ? log.familyId === user?.familyId
+          : !!log.kidName && allowedKidNames!.has(log.kidName))
         : loadedLogs;
 
       // Merge: keep any local entries not yet in the server/cache result
       // (entries added offline that haven't synced yet)
       setLogData(prev => {
         const serverIds = new Set(familyFilteredLogs.map(l => l.id));
-        const localOnly = prev.filter(l => !serverIds.has(l.id));
-
-        // If back online, push any local-only entries to Firestore now
-        if (navigator.onLine && localOnly.length > 0) {
-          localOnly.forEach(entry => {
-            LogManager.addLog(entry).catch(err =>
-              console.error('Failed to sync offline entry to Firestore:', err)
-            );
-          });
-        }
+        const localOnly = prev.filter(l => !serverIds.has(l.id) &&
+          (isAdminFamilyMember || (l.familyId ? l.familyId === user?.familyId : allowedKidNames?.has(l.kidName))));
 
         const merged = [...familyFilteredLogs, ...localOnly];
-        return filterLogsByDate(merged, loadOption);
+        return filterLogsByDate(merged, isOnline ? loadOption : 'week');
       });
       
       const nameExists = logData.some(entry => entry.kidName === filters.name);
       if (!nameExists) {setFilters(prev => ({...prev, name: ''}));}
     };
     fetchLogs().catch(error => console.error('Error in useEffect fetchLogs:', error));
-  }, [loadOption, user]);
+  }, [loadOption, user, isOnline]);
 
   // Sort and filter the data
   const sortedAndFilteredData = useMemo(() => {
@@ -78,7 +73,7 @@ export const LogPage: React.FC<LogPageProps> = ({ logData, setLogData }) => {
       const dateMatch = !filters.date || entry.logDate.includes(filters.date);
       // const nameMatch = !filters.name || entry.kidName.toLowerCase().includes(filters.name.toLowerCase());
       const nameMatch = !filters.name || entry.kidName === filters.name;
-      return dateMatch && nameMatch;
+      return dateMatch && nameMatch && (!babysitterOnly || entry.performedByRole === 'babysitter');
     });
     // console.log ('in sortedAndFilteredData', filteredData);
     return filteredData.sort((a, b) => {
@@ -86,7 +81,7 @@ export const LogPage: React.FC<LogPageProps> = ({ logData, setLogData }) => {
       const dateB = new Date(`20${b.logDate.split('/').reverse().join('/')} ${b.logHour}`);
       return sortOrder === 'desc' ? dateB.getTime() - dateA.getTime() : dateA.getTime() - dateB.getTime();
     });
-  }, [logData, filters, sortOrder]);
+  }, [logData, filters, sortOrder, babysitterOnly]);
 
   const filterLogsByDate = (logs: LogEntry[], option: string) => {
     const now = new Date();
@@ -198,7 +193,8 @@ export const LogPage: React.FC<LogPageProps> = ({ logData, setLogData }) => {
       <div className="mb-4 justify-center items-center flex gap-4">
         <label className="ml-2">
           {t('log.show')}
-          <select value={loadOption} 
+          <select value={isOnline ? loadOption : 'week'}
+            disabled={!isOnline}
             className="p-2 border rounded text-right mr-2"
             onChange={(e) => setLoadOption(e.target.value)}
             >
@@ -226,6 +222,10 @@ export const LogPage: React.FC<LogPageProps> = ({ logData, setLogData }) => {
         </label>
 
       </div>
+      <label className="mb-4 inline-flex items-center gap-2 text-sm text-emerald-900">
+        <input type="checkbox" checked={babysitterOnly} onChange={e => setBabysitterOnly(e.target.checked)} />
+        פעילות שמרטפים בלבד
+      </label>
 
       {sortedAndFilteredData.length > 0 ? (
         <div className="overflow-x-auto">
@@ -244,6 +244,7 @@ export const LogPage: React.FC<LogPageProps> = ({ logData, setLogData }) => {
                 <th className="border border-gray-300 p-2">{t('log.temperature')}</th>
                 <th className="border border-gray-300 p-2">{t('log.medicine')}</th>
                 <th className="border border-gray-300 p-2">{t('log.dosage')}</th>
+                <th className="border border-gray-300 p-2">תועד על ידי</th>
                 <th className="border border-gray-300 p-2">{t('log.actions')}</th>
               </tr>
             </thead>
@@ -267,10 +268,6 @@ export const LogPage: React.FC<LogPageProps> = ({ logData, setLogData }) => {
                             dateFormat="dd/MM/yy"
                             className="p-1 border rounded w-24 text-right"
                             popperPlacement="bottom-start"
-                            popperModifiers={[
-                              { name: 'preventOverflow', options: { boundary: 'viewport', padding: 8 } },
-                              { name: 'flip', options: { fallbackPlacements: ['top-start', 'bottom-end', 'top-end'] } }
-                            ]}
                             />
                           <input
                             type="time"
@@ -312,6 +309,7 @@ export const LogPage: React.FC<LogPageProps> = ({ logData, setLogData }) => {
                           onChange={e => setEditedEntry(prev => prev ? { ...prev, actualDosage: e.target.value } : null)}
                         />
                       </td>
+                      <td className="border border-gray-300 p-2 text-center">{entry.performedBy || 'משפחה'}</td>
                       <td className="border border-gray-300 p-2">
                         <div className="flex justify-center gap-2">
                           <button onClick={() => handleSave(entry.id)} className="text-emerald-600 hover:text-emerald-700">
@@ -331,6 +329,7 @@ export const LogPage: React.FC<LogPageProps> = ({ logData, setLogData }) => {
                       <td className="border border-gray-300 p-2 text-center">{entry.temperature}</td>
                       <td className="border border-gray-300 p-2 text-center">{entry.selectedMedicine}</td>
                       <td className="border border-gray-300 p-2 text-center">{entry.actualDosage}</td>
+                      <td className="border border-gray-300 p-2 text-center">{entry.performedBy || 'משפחה'}</td>
                       <td className="border border-gray-300 p-2">
                         <div className="flex justify-center gap-2">
                           <button onClick={() => handleEdit(entry.id)} className="text-blue-600 hover:text-blue-700">

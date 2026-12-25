@@ -2,7 +2,6 @@
 import { initializeApp } from 'firebase/app';
 import { initializeFirestore, persistentLocalCache, persistentMultipleTabManager, memoryLocalCache } from 'firebase/firestore';
 import { getAuth } from 'firebase/auth';
-import { getMessaging } from 'firebase/messaging';
 
 const firebaseConfig = {
     apiKey: import.meta.env.VITE_FIREBASE_API_KEY,
@@ -35,6 +34,5 @@ try {
 }
 
 const auth = getAuth(app);
-const messaging = getMessaging(app);
 
-export { app, db, auth, messaging, isUsingPersistentCache };
+export { app, db, auth, isUsingPersistentCache };
