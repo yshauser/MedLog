@@ -1,5 +1,8 @@
 {
   "projects": {
-    "default": "trufoti-aad54"
-  }
+    "default": "trufoti-aad54",
+    "beta": "trufoti-aad54"
+  },
+  "targets": {},
+  "etags": {}
 }
